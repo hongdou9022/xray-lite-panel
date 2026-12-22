@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
@@ -44,7 +45,7 @@ func activeSignature(st *State, now int64) string {
 }
 
 // buildXrayConfig renders the full Xray config.json from the panel state.
-func buildXrayConfig(st *State) map[string]any {
+func buildXrayConfig(st *State) (map[string]any, error) {
 	now := time.Now().Unix()
 	apiPort := st.Settings.APIPort
 
@@ -152,7 +153,109 @@ func buildXrayConfig(st *State) map[string]any {
 			map[string]any{"protocol": "blackhole", "tag": "block"},
 		},
 	}
-	return cfg
+	if err := applyAdvanced(cfg, st.Advanced); err != nil {
+		return nil, err
+	}
+	if err := validateRouting(cfg); err != nil {
+		return nil, err
+	}
+	return cfg, nil
+}
+
+// applyAdvanced replaces top-level config sections with user-provided raw JSON.
+// The panel-managed pieces (api/stats/policy/inbounds) are never overridable.
+func applyAdvanced(cfg map[string]any, adv *AdvancedConfig) error {
+	if adv == nil {
+		return nil
+	}
+	if len(adv.Log) > 0 {
+		var v any
+		if err := json.Unmarshal(adv.Log, &v); err != nil {
+			return fmt.Errorf("advanced.log: %w", err)
+		}
+		cfg["log"] = v
+	}
+	if len(adv.DNS) > 0 {
+		var v any
+		if err := json.Unmarshal(adv.DNS, &v); err != nil {
+			return fmt.Errorf("advanced.dns: %w", err)
+		}
+		cfg["dns"] = v
+	}
+	if len(adv.Outbounds) > 0 {
+		var v []any
+		if err := json.Unmarshal(adv.Outbounds, &v); err != nil || len(v) == 0 {
+			return fmt.Errorf("advanced.outbounds: must be a non-empty JSON array")
+		}
+		for i, o := range v {
+			m, ok := o.(map[string]any)
+			if !ok {
+				return fmt.Errorf("advanced.outbounds[%d]: must be an object", i)
+			}
+			if _, ok := m["protocol"].(string); !ok {
+				return fmt.Errorf("advanced.outbounds[%d]: missing protocol", i)
+			}
+		}
+		cfg["outbounds"] = v
+	}
+	if len(adv.Routing) > 0 {
+		var rt map[string]any
+		if err := json.Unmarshal(adv.Routing, &rt); err != nil || rt == nil {
+			return fmt.Errorf("advanced.routing: must be a JSON object")
+		}
+		rules, _ := rt["rules"].([]any)
+		hasAPI := false
+		for _, r := range rules {
+			rm, ok := r.(map[string]any)
+			if !ok {
+				continue
+			}
+			if tags, ok := rm["inboundTag"].([]any); ok {
+				for _, t := range tags {
+					if s, ok := t.(string); ok && s == "api" {
+						hasAPI = true
+					}
+				}
+			}
+		}
+		if !hasAPI {
+			// Keep the API rule first so StatsService stays reachable.
+			apiRule := map[string]any{"type": "field", "inboundTag": []any{"api"}, "outboundTag": "api"}
+			rules = append([]any{apiRule}, rules...)
+		}
+		rt["rules"] = rules
+		cfg["routing"] = rt
+	}
+	return nil
+}
+
+// validateRouting ensures every outboundTag referenced by routing rules exists.
+func validateRouting(cfg map[string]any) error {
+	tags := map[string]bool{"api": true}
+	if obs, ok := cfg["outbounds"].([]any); ok {
+		for _, o := range obs {
+			if m, ok := o.(map[string]any); ok {
+				if tag, ok := m["tag"].(string); ok && tag != "" {
+					tags[tag] = true
+				}
+			}
+		}
+	}
+	rt, _ := cfg["routing"].(map[string]any)
+	if rt == nil {
+		return nil
+	}
+	rules, _ := rt["rules"].([]any)
+	for i, r := range rules {
+		rm, ok := r.(map[string]any)
+		if !ok {
+			return fmt.Errorf("routing.rules[%d]: must be an object", i)
+		}
+		if tag, ok := rm["outboundTag"].(string); ok && tag != "" && !tags[tag] {
+			return fmt.Errorf("routing.rules[%d]: outboundTag %q not found in outbounds", i, tag)
+		}
+	}
+	return nil
 }
 
 func apiAddr(port int) string { return "127.0.0.1:" + strconv.Itoa(port) }

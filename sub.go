@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -11,9 +12,23 @@ import (
 	"time"
 )
 
-// subHandler serves subscription links: GET <SubPath><token>.
-// Returns base64-encoded share link(s), or 403 when the client is disabled /
-// expired / over quota so that clients stop refreshing the subscription.
+// subBaseForSettings returns the subscription URL prefix (up to and including
+// sub_path). Settings.SubPublicBase (e.g. "https://xrsub.example.com:8443")
+// overrides the default "http://<PublicHost>:<sub port>".
+func subBaseForSettings(s Settings) string {
+	if b := strings.TrimSpace(s.SubPublicBase); b != "" {
+		return strings.TrimRight(b, "/") + s.SubPath
+	}
+	subPort := "2096"
+	if _, port, err := net.SplitHostPort(s.SubListen); err == nil {
+		subPort = port
+	}
+	return fmt.Sprintf("http://%s:%s%s", s.PublicHost, subPort, s.SubPath)
+}
+
+// subHandler serves subscription links: GET <SubPath><token>[?format=base64|clash|json].
+// Default output is base64-encoded share link(s) (v2rayN-compatible), or 403
+// when the client is disabled / expired / over quota so clients stop refreshing.
 func (p *Panel) subHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p.mu.Lock()
@@ -52,8 +67,24 @@ func (p *Panel) subHandler() http.Handler {
 			return
 		}
 
-		link := buildShareLink(&client, &def, host)
-		body := base64.StdEncoding.EncodeToString([]byte(link + "\n"))
+		var body, ctype string
+		switch strings.ToLower(r.URL.Query().Get("format")) {
+		case "clash", "meta", "clashmeta":
+			body = buildClashYAML(&client, &def, host)
+			ctype = "text/yaml; charset=utf-8"
+		case "json":
+			b, err := json.MarshalIndent(buildJSONProxies(&client, &def, host), "", "  ")
+			if err != nil {
+				http.Error(w, "marshal error", http.StatusInternalServerError)
+				return
+			}
+			body = string(b) + "\n"
+			ctype = "application/json; charset=utf-8"
+		default:
+			link := buildShareLink(&client, &def, host)
+			body = base64.StdEncoding.EncodeToString([]byte(link + "\n"))
+			ctype = "text/plain; charset=utf-8"
+		}
 
 		parts := make([]string, 0, 4)
 		if client.ExpireAt > 0 {
@@ -64,7 +95,7 @@ func (p *Panel) subHandler() http.Handler {
 		}
 		parts = append(parts, fmt.Sprintf("upload=%d", client.UsedUp), fmt.Sprintf("download=%d", client.UsedDown))
 
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("Content-Type", ctype)
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Subscription-Userinfo", strings.Join(parts, "; "))
 		_, _ = w.Write([]byte(body))
@@ -110,4 +141,98 @@ func buildShareLink(c *Client, def *InboundDef, host string) string {
 		return "vmess://" + base64.StdEncoding.EncodeToString(b)
 	}
 	return ""
+}
+
+// buildClashYAML renders a Clash Meta (mihomo) compatible proxies document.
+func buildClashYAML(c *Client, def *InboundDef, host string) string {
+	sh := def.Share
+	var b strings.Builder
+	b.WriteString("proxies:\n")
+	fmt.Fprintf(&b, "  - name: %q\n", c.Name)
+	switch def.Protocol {
+	case "vless":
+		b.WriteString("    type: vless\n")
+		fmt.Fprintf(&b, "    server: %s\n", host)
+		fmt.Fprintf(&b, "    port: %d\n", def.Port)
+		fmt.Fprintf(&b, "    uuid: %s\n", c.ID)
+		b.WriteString("    network: tcp\n    tls: true\n    udp: true\n")
+		if sh.Flow != "" {
+			fmt.Fprintf(&b, "    flow: %s\n", sh.Flow)
+		}
+		if sh.SNI != "" {
+			fmt.Fprintf(&b, "    servername: %s\n", sh.SNI)
+		}
+		if sh.Fingerprint != "" {
+			fmt.Fprintf(&b, "    client-fingerprint: %s\n", sh.Fingerprint)
+		}
+		if sh.PublicKey != "" {
+			b.WriteString("    reality-opts:\n")
+			fmt.Fprintf(&b, "      public-key: %s\n", sh.PublicKey)
+			fmt.Fprintf(&b, "      short-id: %q\n", sh.ShortID)
+		}
+	case "vmess":
+		b.WriteString("    type: vmess\n")
+		fmt.Fprintf(&b, "    server: %s\n", host)
+		fmt.Fprintf(&b, "    port: %d\n", def.Port)
+		fmt.Fprintf(&b, "    uuid: %s\n", c.ID)
+		b.WriteString("    alterId: 0\n    cipher: auto\n    tls: false\n    udp: true\n")
+		if sh.HeaderType == "http" {
+			b.WriteString("    network: http\n    http-opts:\n      method: GET\n      path:\n        - \"/\"\n")
+			if sh.Host != "" {
+				b.WriteString("      headers:\n        Host:\n")
+				for _, h := range strings.Split(sh.Host, ",") {
+					fmt.Fprintf(&b, "          - %q\n", strings.TrimSpace(h))
+				}
+			}
+		} else {
+			b.WriteString("    network: tcp\n")
+		}
+	}
+	return b.String()
+}
+
+// buildJSONProxies renders a simple structured JSON document.
+func buildJSONProxies(c *Client, def *InboundDef, host string) map[string]any {
+	sh := def.Share
+	p := map[string]any{
+		"name":   c.Name,
+		"type":   def.Protocol,
+		"server": host,
+		"port":   def.Port,
+		"uuid":   c.ID,
+	}
+	switch def.Protocol {
+	case "vless":
+		p["network"] = "tcp"
+		p["tls"] = true
+		p["udp"] = true
+		if sh.Flow != "" {
+			p["flow"] = sh.Flow
+		}
+		if sh.SNI != "" {
+			p["servername"] = sh.SNI
+		}
+		if sh.Fingerprint != "" {
+			p["client-fingerprint"] = sh.Fingerprint
+		}
+		if sh.PublicKey != "" {
+			p["reality-opts"] = map[string]any{"public-key": sh.PublicKey, "short-id": sh.ShortID}
+		}
+	case "vmess":
+		p["alterId"] = 0
+		p["cipher"] = "auto"
+		p["tls"] = false
+		p["udp"] = true
+		if sh.HeaderType == "http" {
+			p["network"] = "http"
+			p["http-opts"] = map[string]any{
+				"method":  "GET",
+				"path":    []string{"/"},
+				"headers": map[string]any{"Host": []string{sh.Host}},
+			}
+		} else {
+			p["network"] = "tcp"
+		}
+	}
+	return map[string]any{"proxies": []any{p}}
 }

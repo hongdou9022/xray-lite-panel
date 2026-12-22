@@ -6,7 +6,11 @@
 
 - 单管理员登录（bcrypt + HMAC 签名 Session Cookie，登录失败限速）
 - 客户端管理：添加 / 启用 / 停用 / 删除；按 **到期时间** 与 **流量上限** 自动下线，也可以在网页上一键停用让订阅立即失效
-- 订阅链接：`http://<host>:<sub_port><sub_path><token>`，返回 v2rayN 兼容的 base64 链接，附带 `Subscription-Userinfo` 流量/到期头
+- 每客户独立订阅链接：`<前缀><sub_path><token>`，默认输出 v2rayN 兼容的 base64，加 `?format=clash` 输出 Clash Meta YAML，`?format=json` 输出结构化 JSON；附带 `Subscription-Userinfo` 流量/到期头
+- **订阅地址前缀可自定义**：在面板里填写 `https://xrsub.example.com:8443` 这类前缀（例如 Caddy/反代后的地址），所有客户端的订阅链接立即替换为该前缀
+- **二维码 / 分享链接**：客户端列表每行可弹出订阅二维码（内嵌离线二维码库，不依赖外网 CDN），方便手机扫码导入
+- **每客户流量统计**：上下行分开统计并展示（↑ 上行 / ↓ 下行 / 总量 / 上限 / 使用比例）
+- **Xray 配置页**：网页里直接编辑 `log / dns / routing / outbounds` 全局 JSON 段，以及入站定义 JSON（Reality 参数、sockopt、端口、share 分享参数等）；保存前自动 `xray -test` 校验，失败自动回滚
 - 生成 Xray `config.json` → `xray -test` 校验 → 重启子进程（约 0.3–0.5 秒）；校验失败不会破坏现有配置
 - 通过 Xray 官方 **StatsService gRPC**（`127.0.0.1:62789`，纯 protobuf 手工编解码，不依赖 xray-core Go 模块）统计每个客户端的上下行流量
 - 显示 Xray 运行状态、版本、PID、运行时长与最近 200 行日志，可手动重启
@@ -154,6 +158,12 @@ docker run --rm --entrypoint /app/panel ghcr.io/hongdou9022/xray-lite-panel:late
 | POST | `/api/xray/restart` | 重启 Xray 子进程 |
 | POST | `/api/password` | `{old,new}` 修改密码（同时轮换 Session 密钥） |
 | GET | `/api/config` | 查看当前生成的 Xray 配置（含敏感信息，仅管理员） |
+| GET/POST | `/api/settings` | `{sub_public_base}` 订阅地址前缀（如 `https://xrsub.example.com:8443`，留空恢复默认） |
+| GET/POST | `/api/global-config` | 编辑 `log / dns / routing / outbounds` 原始 JSON 段；POST `{reset:true}` 恢复默认 |
+| GET/POST | `/api/inbounds` | 读取 / 替换入站定义 JSON 数组（Reality 参数、sockopt、share 等） |
+| GET | `/qrcode.js` | 面板内嵌的离线二维码生成库 |
+
+订阅路径支持 `?format=base64`（默认）/ `?format=clash` / `?format=json`。`routing.rules` 中若缺少 `api` 规则，面板会自动补在第一条，保证流量统计可用。
 
 ## 本地构建
 

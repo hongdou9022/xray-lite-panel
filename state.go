@@ -21,6 +21,10 @@ type Settings struct {
 	SubListen     string `json:"sub_listen"`
 	SubPath       string `json:"sub_path"`
 	PublicHost    string `json:"public_host"`
+	// SubPublicBase overrides the scheme://host[:port] part used when building
+	// subscription links, e.g. "https://xrsub.example.com:8443". Empty means
+	// "http://<PublicHost>:<SubListen port>".
+	SubPublicBase string `json:"sub_public_base,omitempty"`
 	XrayBin       string `json:"xray_bin"`
 	XrayConfig    string `json:"xray_config"`
 	APIPort       int    `json:"api_port"`
@@ -84,11 +88,21 @@ func (c *Client) Status(now int64) string {
 	return "active"
 }
 
+// AdvancedConfig holds raw JSON overrides for top-level Xray config sections.
+// When a field is non-empty its raw JSON replaces the panel's default section.
+type AdvancedConfig struct {
+	Log       json.RawMessage `json:"log,omitempty"`
+	DNS       json.RawMessage `json:"dns,omitempty"`
+	Routing   json.RawMessage `json:"routing,omitempty"`
+	Outbounds json.RawMessage `json:"outbounds,omitempty"`
+}
+
 type State struct {
-	Version  int           `json:"version"`
-	Settings Settings      `json:"settings"`
-	Inbounds []*InboundDef `json:"inbounds"`
-	Clients  []*Client     `json:"clients"`
+	Version  int             `json:"version"`
+	Settings Settings        `json:"settings"`
+	Inbounds []*InboundDef   `json:"inbounds"`
+	Clients  []*Client       `json:"clients"`
+	Advanced *AdvancedConfig `json:"advanced,omitempty"`
 }
 
 type Panel struct {

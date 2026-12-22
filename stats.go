@@ -138,7 +138,11 @@ func (p *Panel) reload(reason string) error {
 	defer p.reloadMu.Unlock()
 
 	p.mu.Lock()
-	cfg := buildXrayConfig(p.State)
+	cfg, err := buildXrayConfig(p.State)
+	if err != nil {
+		p.mu.Unlock()
+		return err
+	}
 	b, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
 		p.mu.Unlock()

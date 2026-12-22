@@ -12,19 +12,22 @@
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
   [hidden] { display: none !important; }
+  a { color: var(--accent); }
   .wrap { max-width: 1100px; margin: 0 auto; padding: 20px 16px 60px; }
   .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 16px; margin-bottom: 14px; }
   h1 { font-size: 20px; margin: 0; }
   h2 { font-size: 15px; margin: 0 0 12px; color: var(--muted); font-weight: 600; }
-  input, select, button { font: inherit; color: var(--text); }
-  input, select { background: #0d1117; border: 1px solid var(--border); border-radius: 6px; padding: 7px 10px; outline: none; }
-  input:focus, select:focus { border-color: var(--accent); }
+  input, select, button, textarea { font: inherit; color: var(--text); }
+  input, select, textarea { background: #0d1117; border: 1px solid var(--border); border-radius: 6px; padding: 7px 10px; outline: none; }
+  input:focus, select:focus, textarea:focus { border-color: var(--accent); }
+  textarea { width: 100%; font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace; font-size: 12.5px; line-height: 1.45; resize: vertical; }
   button { background: #21262d; border: 1px solid var(--border); border-radius: 6px; padding: 6px 12px; cursor: pointer; }
   button:hover { border-color: var(--muted); }
   button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
   button.danger { color: var(--red); }
   button:disabled { opacity: .5; cursor: default; }
   .muted { color: var(--muted); }
+  .small { font-size: 12px; }
   .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
   .grow { flex: 1; }
   /* login */
@@ -35,8 +38,11 @@
   #loginView button { width: 100%; padding: 9px; }
   #loginErr { color: var(--red); min-height: 20px; margin-top: 8px; font-size: 13px; }
   /* header */
-  .top { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+  .top { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
   .top .spacer { flex: 1; }
+  .tabs { display: flex; gap: 4px; }
+  .tabs button { background: transparent; border-color: transparent; color: var(--muted); padding: 5px 10px; }
+  .tabs button.active { color: var(--text); background: #21262d; border-color: var(--border); }
   .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; margin-right: 6px; vertical-align: 1px; }
   .dot.ok { background: var(--green); box-shadow: 0 0 6px var(--green); }
   .dot.bad { background: var(--red); }
@@ -46,7 +52,7 @@
   /* table */
   .tablewrap { overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; white-space: nowrap; }
-  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
   th { color: var(--muted); font-weight: 500; font-size: 13px; }
   tr:last-child td { border-bottom: none; }
   .badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; border: 1px solid; }
@@ -54,14 +60,24 @@
   .badge.disabled { color: var(--muted); border-color: var(--border); }
   .badge.expired { color: var(--orange); border-color: rgba(210,153,34,.4); background: rgba(210,153,34,.1); }
   .badge.quota { color: var(--red); border-color: rgba(248,81,73,.4); background: rgba(248,81,73,.1); }
-  code.sub { font-size: 12px; color: var(--muted); max-width: 230px; display: inline-block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
+  code.sub { font-size: 12px; color: var(--muted); max-width: 210px; display: inline-block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
   .actions { display: flex; gap: 6px; flex-wrap: wrap; }
   .actions button { padding: 3px 8px; font-size: 12px; }
   pre.logs { background: #0d1117; border: 1px solid var(--border); border-radius: 6px; padding: 10px; max-height: 240px; overflow: auto; font-size: 12px; color: var(--muted); white-space: pre-wrap; word-break: break-all; }
   details summary { cursor: pointer; color: var(--muted); }
-  .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #21262d; border: 1px solid var(--border); border-radius: 8px; padding: 8px 16px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90vw; }
+  .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #21262d; border: 1px solid var(--border); border-radius: 8px; padding: 8px 16px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90vw; z-index: 20; }
   .toast.show { opacity: 1; }
   .toast.err { border-color: var(--red); color: #ffb3ad; }
+  /* modal */
+  .modal { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center; z-index: 10; padding: 16px; }
+  .modal-card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; width: 340px; max-width: 94vw; }
+  #qrBox { display: flex; justify-content: center; margin: 12px 0; }
+  #qrBox svg { width: 240px; height: 240px; border-radius: 8px; }
+  .modal-card a { margin-right: 12px; font-size: 12px; }
+  /* config editor */
+  .cfgmsg { margin-top: 8px; font-size: 12px; color: var(--muted); min-height: 18px; }
+  .cfgmsg.err { color: var(--red); }
+  .cfgmsg.ok { color: var(--green); }
 </style>
 </head>
 <body>
@@ -80,6 +96,10 @@
   <div class="top">
     <h1>Xray Lite Panel</h1>
     <span class="muted" id="verText"></span>
+    <span class="tabs">
+      <button id="tabClients" class="active">客户端</button>
+      <button id="tabConfig">Xray 配置</button>
+    </span>
     <span class="spacer"></span>
     <button id="btnPwd">修改密码</button>
     <button id="btnLogout">退出</button>
@@ -93,45 +113,113 @@
     <button id="btnRestart">重启 Xray</button>
   </div>
 
-  <div class="card">
-    <h2>添加客户端</h2>
-    <form class="addform" id="addForm">
-      <input id="fName" placeholder="名称（英文/数字）" maxlength="32" required>
-      <select id="fInbound"></select>
-      <input id="fDays" type="number" min="0" step="1" placeholder="有效期天数（0=永久）">
-      <input id="fQuota" type="number" min="0" step="0.1" placeholder="流量上限 GB（0=不限）">
-      <button class="primary" type="submit">添加</button>
-    </form>
-  </div>
-
-  <div class="card">
-    <h2>客户端</h2>
-    <div class="tablewrap">
-      <table>
-        <thead>
-          <tr><th>名称</th><th>入站</th><th>状态</th><th>到期</th><th>已用流量</th><th>订阅链接</th><th>操作</th></tr>
-        </thead>
-        <tbody id="tbody"></tbody>
-      </table>
+  <!-- ========== 客户端视图 ========== -->
+  <div id="clientsView">
+    <div class="card">
+      <h2>订阅地址前缀</h2>
+      <div class="row">
+        <input id="subBaseInput" class="grow" placeholder="例如 https://xrsub.oc.862863.xyz:8443（留空 = 默认 http://公网IP:2096）">
+        <button id="btnSaveSubBase" class="primary">保存</button>
+      </div>
+      <div class="muted small" style="margin-top:6px">
+        只填 <code>http(s)://host[:port]</code>，不要带 <code>/sub/</code>；实际订阅链接 = 前缀 + <code id="subPathTip">/sub/</code> + 客户端 token。保存后所有客户端的订阅链接立即更新。
+        <div id="subBaseEffective" style="margin-top:4px"></div>
+      </div>
     </div>
-    <div id="emptyTip" class="muted" style="padding:12px 0" hidden>还没有客户端，先在上面添加一个吧。</div>
+
+    <div class="card">
+      <h2>添加客户端</h2>
+      <form class="addform" id="addForm">
+        <input id="fName" placeholder="名称（英文/数字）" maxlength="32" required>
+        <select id="fInbound"></select>
+        <input id="fDays" type="number" min="0" step="1" placeholder="有效期天数（0=永久）">
+        <input id="fQuota" type="number" min="0" step="0.1" placeholder="流量上限 GB（0=不限）">
+        <button class="primary" type="submit">添加</button>
+      </form>
+    </div>
+
+    <div class="card">
+      <h2>客户端</h2>
+      <div class="tablewrap">
+        <table>
+          <thead>
+            <tr><th>名称</th><th>入站</th><th>状态</th><th>到期</th><th>流量（上行 / 下行）</th><th>订阅链接</th><th>操作</th></tr>
+          </thead>
+          <tbody id="tbody"></tbody>
+        </table>
+      </div>
+      <div id="emptyTip" class="muted" style="padding:12px 0" hidden>还没有客户端，先在上面添加一个吧。</div>
+    </div>
+
+    <div class="card">
+      <details>
+        <summary>Xray 日志（最近 200 行）</summary>
+        <pre class="logs" id="logsBox">暂无日志</pre>
+      </details>
+    </div>
   </div>
 
-  <div class="card">
-    <details>
-      <summary>Xray 日志（最近 200 行）</summary>
-      <pre class="logs" id="logsBox">暂无日志</pre>
-    </details>
+  <!-- ========== Xray 配置视图 ========== -->
+  <div id="configView" hidden>
+    <div class="card">
+      <h2>全局配置（log / dns / routing / outbounds）</h2>
+      <div class="muted small" style="margin-bottom:8px">
+        直接编辑面板生成配置里的这四个顶层段（JSON 对象）。保存时会先跑 <code>xray -test</code>，校验失败自动回滚。
+        <code>api</code>、<code>stats</code>、<code>policy</code>、<code>inbounds</code> 由面板管理，不在此处修改；<code>routing.rules</code> 里如果漏了 <code>api</code> 规则，面板会自动补在第一条。
+      </div>
+      <textarea id="globalConfigText" rows="22" spellcheck="false"></textarea>
+      <div class="row" style="margin-top:10px">
+        <button id="btnSaveGlobal" class="primary">保存并应用</button>
+        <button id="btnReloadGlobal">重新读取</button>
+        <button id="btnResetGlobal">恢复默认</button>
+        <span class="cfgmsg grow" id="globalConfigMsg"></span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>入站配置（Reality 参数 / sockopt / 端口 / 分享参数）</h2>
+      <div class="muted small" style="margin-bottom:8px">
+        这是面板的入站定义 JSON 数组（包含 <code>stream_settings</code> 里的 Reality 私钥、<code>sniffing</code>、以及生成订阅链接用的 <code>share</code>：<code>sni</code> / <code>public_key</code> / <code>short_id</code> / <code>flow</code> 等）。
+        注意 <b>privateKey 与 share.public_key / short_id 要对应</b>；改完保存会自动校验并重启 Xray，失败会回滚。客户端 <code>clients</code> 由面板自动注入，不用写在这里。
+      </div>
+      <textarea id="inboundsText" rows="22" spellcheck="false"></textarea>
+      <div class="row" style="margin-top:10px">
+        <button id="btnSaveInbounds" class="primary">保存入站</button>
+        <button id="btnReloadInbounds">重新读取</button>
+        <span class="cfgmsg grow" id="inboundsMsg"></span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 二维码弹窗 -->
+<div id="qrModal" class="modal" hidden>
+  <div class="modal-card">
+    <div class="row">
+      <b id="qrTitle">订阅二维码</b>
+      <span class="grow"></span>
+      <button id="qrClose">关闭</button>
+    </div>
+    <div id="qrBox"></div>
+    <div class="muted small" id="qrUrl" style="word-break:break-all"></div>
+    <div style="margin-top:10px">
+      <a id="qrLinkBase" target="_blank" rel="noopener">Base64（v2rayN）</a>
+      <a id="qrLinkClash" target="_blank" rel="noopener">Clash YAML</a>
+      <a id="qrLinkJson" target="_blank" rel="noopener">JSON</a>
+    </div>
   </div>
 </div>
 
 <div class="toast" id="toast"></div>
 
+<script src="qrcode.js"></script>
 <script>
 (function () {
-  const BASE = location.pathname.replace(/\/+$/, ''); // '' or '/hongda...'
+  const BASE = location.pathname.replace(/\/+$/, ''); // '' or '/legacycode'
   let state = null;
   let refreshTimer = null;
+  let currentView = 'clients';
+  let subBaseDirty = false;
 
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -201,6 +289,18 @@
     if (!refreshTimer) refreshTimer = setInterval(() => { if (!document.hidden) refresh(); }, 15000);
   }
 
+  function switchView(v) {
+    currentView = v;
+    $('clientsView').hidden = v !== 'clients';
+    $('configView').hidden = v !== 'config';
+    $('tabClients').classList.toggle('active', v === 'clients');
+    $('tabConfig').classList.toggle('active', v === 'config');
+    if (v === 'config') {
+      loadGlobalConfig();
+      loadInbounds();
+    }
+  }
+
   function render() {
     const d = state;
     const x = d.xray;
@@ -211,6 +311,11 @@
     if (x.running && x.started_at) metas.push('已运行 ' + fmtUptime(x.started_at));
     $('xrayMeta').textContent = metas.join(' · ');
     $('verText').textContent = x.version || '';
+
+    // subscription base setting
+    if (!subBaseDirty) $('subBaseInput').value = d.settings.sub_public_base || '';
+    $('subPathTip').textContent = d.settings.sub_path || '/sub/';
+    $('subBaseEffective').textContent = '当前生效的订阅前缀：' + d.settings.sub_base;
 
     // inbound select
     const sel = $('fInbound');
@@ -226,13 +331,15 @@
       const quota = c.quota_bytes > 0 ? fmtBytes(c.quota_bytes) : '不限';
       const pct = c.quota_bytes > 0 ? Math.min(100, Math.round(c.used_total / c.quota_bytes * 100)) + '%' : '';
       return `<tr data-id="${esc(c.id)}">
-        <td><b>${esc(c.name)}</b>${c.note ? `<div class="muted" style="font-size:12px">${esc(c.note)}</div>` : ''}</td>
+        <td><b>${esc(c.name)}</b>${c.note ? `<div class="muted small">${esc(c.note)}</div>` : ''}</td>
         <td>${esc(c.inbound_name)}</td>
         <td><span class="badge ${esc(c.status)}">${statusText[c.status] || c.status}</span></td>
         <td>${fmtExpire(c.expire_at, now)}</td>
-        <td>${fmtBytes(c.used_total)} / ${quota}${pct ? ` <span class="muted">(${pct})</span>` : ''}</td>
-        <td><code class="sub" title="${esc(c.sub_url)}">${esc(c.sub_url)}</code>
-            <button data-act="copy" data-id="${esc(c.id)}">复制</button></td>
+        <td>↑ ${fmtBytes(c.used_up)} · ↓ ${fmtBytes(c.used_down)}
+            <div class="muted small">共 ${fmtBytes(c.used_total)} / ${quota}${pct ? '（' + pct + '）' : ''}</div></td>
+        <td><code class="sub" title="${esc(c.sub_url)}">${esc(c.sub_url)}</code><br>
+            <button data-act="copy" data-id="${esc(c.id)}">复制</button>
+            <button data-act="qr" data-id="${esc(c.id)}">二维码</button></td>
         <td><div class="actions">
           <button data-act="toggle" data-id="${esc(c.id)}">${c.enable ? '停用' : '启用'}</button>
           <button data-act="renew" data-id="${esc(c.id)}">改有效期</button>
@@ -298,6 +405,21 @@
     $('btnRestart').disabled = false;
   });
 
+  // ---- tabs ----
+  $('tabClients').addEventListener('click', () => switchView('clients'));
+  $('tabConfig').addEventListener('click', () => switchView('config'));
+
+  // ---- subscription base setting ----
+  $('subBaseInput').addEventListener('input', () => { subBaseDirty = true; });
+  $('btnSaveSubBase').addEventListener('click', async () => {
+    try {
+      const r = await api('/api/settings', { method: 'POST', body: JSON.stringify({ sub_public_base: $('subBaseInput').value.trim() }) });
+      subBaseDirty = false;
+      toast('已保存，当前订阅前缀: ' + r.sub_base);
+      await refresh();
+    } catch (e) { toast(e.message, true); }
+  });
+
   // ---- add client ----
   $('addForm').addEventListener('submit', async (ev) => {
     ev.preventDefault();
@@ -315,6 +437,27 @@
       await refresh();
     } catch (e) { toast(e.message, true); }
   });
+
+  // ---- QR modal ----
+  function showQR(c) {
+    $('qrTitle').textContent = '订阅二维码 · ' + c.name;
+    $('qrUrl').textContent = c.sub_url;
+    $('qrBox').innerHTML = '';
+    try {
+      const qr = qrcode(0, 'M');
+      qr.addData(c.sub_url);
+      qr.make();
+      $('qrBox').innerHTML = qr.createSvgTag({ cellSize: 5, margin: 12, scalable: true });
+    } catch (e) {
+      $('qrBox').textContent = '二维码生成失败: ' + e.message;
+    }
+    $('qrLinkBase').href = c.sub_url;
+    $('qrLinkClash').href = c.sub_url + '?format=clash';
+    $('qrLinkJson').href = c.sub_url + '?format=json';
+    $('qrModal').hidden = false;
+  }
+  $('qrClose').addEventListener('click', () => { $('qrModal').hidden = true; });
+  $('qrModal').addEventListener('click', (ev) => { if (ev.target === $('qrModal')) $('qrModal').hidden = true; });
 
   // ---- row actions ----
   $('tbody').addEventListener('click', async (ev) => {
@@ -336,6 +479,7 @@
         toast('订阅链接已复制');
         return;
       }
+      if (act === 'qr') { showQR(c); return; }
       if (act === 'toggle') {
         await api('/api/clients/' + id + '/update', { method: 'POST', body: JSON.stringify({ enable: !c.enable }) });
         toast(c.enable ? '已停用' : '已启用');
@@ -362,6 +506,86 @@
       }
       await refresh();
     } catch (e) { toast(e.message, true); }
+  });
+
+  // ---- config editors ----
+  function setMsg(el, text, cls) {
+    el.textContent = text || '';
+    el.className = 'cfgmsg grow' + (cls ? ' ' + cls : '');
+  }
+
+  async function loadGlobalConfig() {
+    try {
+      const d = await api('/api/global-config');
+      $('globalConfigText').value = JSON.stringify(d.config, null, 2);
+      const ov = Object.keys(d.overridden || {}).filter(k => d.overridden[k]);
+      setMsg($('globalConfigMsg'), ov.length ? ('当前已覆盖: ' + ov.join(', ')) : '当前使用面板默认配置（保存后变为自定义覆盖）');
+    } catch (e) { setMsg($('globalConfigMsg'), e.message, 'err'); }
+  }
+
+  async function saveGlobalConfig() {
+    let obj;
+    try {
+      obj = JSON.parse($('globalConfigText').value);
+    } catch (e) { setMsg($('globalConfigMsg'), 'JSON 解析失败: ' + e.message, 'err'); return; }
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
+      setMsg($('globalConfigMsg'), '需要 JSON 对象，包含 log / dns / routing / outbounds', 'err');
+      return;
+    }
+    const payload = { log: obj.log, dns: obj.dns, routing: obj.routing, outbounds: obj.outbounds };
+    $('btnSaveGlobal').disabled = true;
+    try {
+      await api('/api/global-config', { method: 'POST', body: JSON.stringify(payload) });
+      setMsg($('globalConfigMsg'), '已保存并应用', 'ok');
+      toast('全局配置已应用');
+      await loadGlobalConfig();
+      await refresh();
+    } catch (e) {
+      setMsg($('globalConfigMsg'), e.message, 'err');
+      toast(e.message, true);
+    }
+    $('btnSaveGlobal').disabled = false;
+  }
+
+  $('btnSaveGlobal').addEventListener('click', saveGlobalConfig);
+  $('btnReloadGlobal').addEventListener('click', loadGlobalConfig);
+  $('btnResetGlobal').addEventListener('click', async () => {
+    if (!confirm('确定恢复全局配置为面板默认值吗？')) return;
+    try {
+      await api('/api/global-config', { method: 'POST', body: JSON.stringify({ reset: true }) });
+      toast('已恢复默认配置');
+      await loadGlobalConfig();
+      await refresh();
+    } catch (e) { setMsg($('globalConfigMsg'), e.message, 'err'); toast(e.message, true); }
+  });
+
+  async function loadInbounds() {
+    try {
+      const d = await api('/api/inbounds');
+      $('inboundsText').value = JSON.stringify(d, null, 2);
+      setMsg($('inboundsMsg'), '');
+    } catch (e) { setMsg($('inboundsMsg'), e.message, 'err'); }
+  }
+
+  $('btnReloadInbounds').addEventListener('click', loadInbounds);
+  $('btnSaveInbounds').addEventListener('click', async () => {
+    let arr;
+    try {
+      arr = JSON.parse($('inboundsText').value);
+    } catch (e) { setMsg($('inboundsMsg'), 'JSON 解析失败: ' + e.message, 'err'); return; }
+    if (!Array.isArray(arr)) { setMsg($('inboundsMsg'), '需要 JSON 数组（入站定义列表）', 'err'); return; }
+    $('btnSaveInbounds').disabled = true;
+    try {
+      await api('/api/inbounds', { method: 'POST', body: JSON.stringify(arr) });
+      setMsg($('inboundsMsg'), '已保存并应用，Xray 已重载', 'ok');
+      toast('入站配置已应用');
+      await loadInbounds();
+      await refresh();
+    } catch (e) {
+      setMsg($('inboundsMsg'), e.message, 'err');
+      toast(e.message, true);
+    }
+    $('btnSaveInbounds').disabled = false;
   });
 
   refresh();

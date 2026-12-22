@@ -138,12 +138,20 @@ func (p *Panel) webHandler() http.Handler {
 	h("/api/xray/restart", p.auth(p.handleXrayRestart))
 	h("/api/password", p.auth(p.handlePassword))
 	h("/api/config", p.auth(p.handleConfig))
+	h("/api/settings", p.auth(p.handleSettings))
+	h("/api/global-config", p.auth(p.handleGlobalConfig))
+	h("/api/inbounds", p.auth(p.handleInbounds))
+	h("/qrcode.js", p.handleQRCodeJS)
 	return p.originCheck(mux)
 }
 
 func (p *Panel) handleIndex(w http.ResponseWriter, r *http.Request) {
 	base := p.State.Settings.PanelBasePath
-	if r.URL.Path != base+"/" && r.URL.Path != base {
+	if base != "" && r.URL.Path == base {
+		http.Redirect(w, r, base+"/", http.StatusFound)
+		return
+	}
+	if r.URL.Path != base+"/" {
 		http.NotFound(w, r)
 		return
 	}
@@ -263,11 +271,7 @@ func (p *Panel) handleOverview(w http.ResponseWriter, r *http.Request) {
 			"key": in.Key, "name": in.Name, "protocol": in.Protocol, "port": in.Port, "enable": in.Enable,
 		})
 	}
-	subPort := "2096"
-	if _, port, err := net.SplitHostPort(s.SubListen); err == nil {
-		subPort = port
-	}
-	subBase := fmt.Sprintf("http://%s:%s%s", s.PublicHost, subPort, s.SubPath)
+	subBase := subBaseForSettings(s)
 	views := make([]map[string]any, 0, len(p.State.Clients))
 	for _, c := range p.State.Clients {
 		inName := ""
@@ -284,6 +288,7 @@ func (p *Panel) handleOverview(w http.ResponseWriter, r *http.Request) {
 	}
 	settings := map[string]any{
 		"base_path": s.PanelBasePath, "public_host": s.PublicHost, "sub_base": subBase,
+		"sub_public_base": s.SubPublicBase, "sub_path": s.SubPath,
 		"panel_listen": s.PanelListen, "sub_listen": s.SubListen,
 	}
 	p.mu.Unlock()
@@ -589,7 +594,258 @@ func (p *Panel) handlePassword(w http.ResponseWriter, r *http.Request) {
 
 func (p *Panel) handleConfig(w http.ResponseWriter, r *http.Request) {
 	p.mu.Lock()
-	cfg := buildXrayConfig(p.State)
+	cfg, err := buildXrayConfig(p.State)
 	p.mu.Unlock()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
 	writeJSON(w, http.StatusOK, cfg)
+}
+
+func (p *Panel) handleQRCodeJS(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+	w.Header().Set("Cache-Control", "public, max-age=86400")
+	_, _ = w.Write(qrcodeJS)
+}
+
+// handleSettings lets the admin change panel settings (currently the
+// subscription public URL base).
+func (p *Panel) handleSettings(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet {
+		p.mu.Lock()
+		s := p.State.Settings
+		p.mu.Unlock()
+		writeJSON(w, http.StatusOK, map[string]any{
+			"sub_public_base": s.SubPublicBase,
+			"sub_base":        subBaseForSettings(s),
+		})
+		return
+	}
+	if r.Method != http.MethodPost {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	var req struct {
+		SubPublicBase *string `json:"sub_public_base"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	p.mu.Lock()
+	if req.SubPublicBase != nil {
+		v := strings.TrimRight(strings.TrimSpace(*req.SubPublicBase), "/")
+		if v != "" {
+			u, err := url.Parse(v)
+			if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.RawQuery != "" || u.Fragment != "" {
+				p.mu.Unlock()
+				writeErr(w, http.StatusBadRequest, "订阅地址前缀需为 http(s)://host[:port] 形式（不要带 /sub/ 和参数）")
+				return
+			}
+		}
+		p.State.Settings.SubPublicBase = v
+		_ = p.saveLocked()
+	}
+	base := subBaseForSettings(p.State.Settings)
+	p.mu.Unlock()
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "sub_base": base})
+}
+
+// handleGlobalConfig edits raw top-level Xray config sections
+// (log / dns / routing / outbounds). GET returns the effective sections;
+// POST {log,dns,routing,outbounds} stores them as overrides, {reset:true}
+// restores panel defaults.
+func (p *Panel) handleGlobalConfig(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet {
+		p.mu.Lock()
+		cfg, err := buildXrayConfig(p.State)
+		over := map[string]bool{}
+		if p.State.Advanced != nil {
+			over["log"] = len(p.State.Advanced.Log) > 0
+			over["dns"] = len(p.State.Advanced.DNS) > 0
+			over["routing"] = len(p.State.Advanced.Routing) > 0
+			over["outbounds"] = len(p.State.Advanced.Outbounds) > 0
+		}
+		p.mu.Unlock()
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"config": map[string]any{
+				"log": cfg["log"], "dns": cfg["dns"], "routing": cfg["routing"], "outbounds": cfg["outbounds"],
+			},
+			"overridden": over,
+		})
+		return
+	}
+	if r.Method != http.MethodPost {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	var req struct {
+		Reset     bool            `json:"reset"`
+		Log       json.RawMessage `json:"log"`
+		DNS       json.RawMessage `json:"dns"`
+		Routing   json.RawMessage `json:"routing"`
+		Outbounds json.RawMessage `json:"outbounds"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 512*1024)).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "JSON 格式错误: "+err.Error())
+		return
+	}
+	var next *AdvancedConfig
+	if !req.Reset {
+		next = &AdvancedConfig{}
+		if len(req.Log) > 0 && string(req.Log) != "null" {
+			next.Log = req.Log
+		}
+		if len(req.DNS) > 0 && string(req.DNS) != "null" {
+			next.DNS = req.DNS
+		}
+		if len(req.Routing) > 0 && string(req.Routing) != "null" {
+			next.Routing = req.Routing
+		}
+		if len(req.Outbounds) > 0 && string(req.Outbounds) != "null" {
+			next.Outbounds = req.Outbounds
+		}
+		if len(next.Log) == 0 && len(next.DNS) == 0 && len(next.Routing) == 0 && len(next.Outbounds) == 0 {
+			next = nil
+		}
+	}
+
+	p.mu.Lock()
+	old := p.State.Advanced
+	p.State.Advanced = next
+	_ = p.saveLocked()
+	p.mu.Unlock()
+
+	if err := p.reload("update global config"); err != nil {
+		p.mu.Lock()
+		p.State.Advanced = old
+		_ = p.saveLocked()
+		p.mu.Unlock()
+		writeErr(w, http.StatusBadRequest, "应用失败（已回滚）: "+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+var inboundKeyRe = regexp.MustCompile(`^[a-z0-9_-]{1,32}$`)
+
+// handleInbounds reads / replaces the inbound definitions (Reality params,
+// sockopt, sniffing, share info, ports...). Clients stay panel-managed.
+func (p *Panel) handleInbounds(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet {
+		p.mu.Lock()
+		b, err := json.Marshal(p.State.Inbounds)
+		p.mu.Unlock()
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = w.Write(b)
+		return
+	}
+	if r.Method != http.MethodPost {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	var list []*InboundDef
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 512*1024)).Decode(&list); err != nil {
+		writeErr(w, http.StatusBadRequest, "JSON 格式错误: "+err.Error())
+		return
+	}
+	if len(list) == 0 {
+		writeErr(w, http.StatusBadRequest, "至少保留一个入站")
+		return
+	}
+
+	p.mu.Lock()
+	reserved := map[int]bool{p.State.Settings.APIPort: true}
+	for _, addr := range []string{p.State.Settings.PanelListen, p.State.Settings.SubListen} {
+		if _, port, err := net.SplitHostPort(addr); err == nil {
+			if n, err := strconv.Atoi(port); err == nil {
+				reserved[n] = true
+			}
+		}
+	}
+	seenKey := map[string]bool{}
+	seenPort := map[int]bool{}
+	for i, in := range list {
+		if in == nil {
+			p.mu.Unlock()
+			writeErr(w, http.StatusBadRequest, fmt.Sprintf("第 %d 个入站为空", i+1))
+			return
+		}
+		in.Key = strings.TrimSpace(in.Key)
+		if !inboundKeyRe.MatchString(in.Key) {
+			p.mu.Unlock()
+			writeErr(w, http.StatusBadRequest, fmt.Sprintf("第 %d 个入站的 key 无效（仅小写字母/数字/_/-）", i+1))
+			return
+		}
+		if seenKey[in.Key] {
+			p.mu.Unlock()
+			writeErr(w, http.StatusBadRequest, "入站 key 重复: "+in.Key)
+			return
+		}
+		seenKey[in.Key] = true
+		if in.Port < 1 || in.Port > 65535 {
+			p.mu.Unlock()
+			writeErr(w, http.StatusBadRequest, fmt.Sprintf("入站 %s 端口无效", in.Key))
+			return
+		}
+		if seenPort[in.Port] {
+			p.mu.Unlock()
+			writeErr(w, http.StatusBadRequest, fmt.Sprintf("入站端口重复: %d", in.Port))
+			return
+		}
+		if reserved[in.Port] {
+			p.mu.Unlock()
+			writeErr(w, http.StatusBadRequest, fmt.Sprintf("端口 %d 被面板/API 占用，不能给入站使用", in.Port))
+			return
+		}
+		seenPort[in.Port] = true
+		if in.Protocol != "vless" && in.Protocol != "vmess" {
+			p.mu.Unlock()
+			writeErr(w, http.StatusBadRequest, fmt.Sprintf("入站 %s 协议仅支持 vless / vmess", in.Key))
+			return
+		}
+		if strings.TrimSpace(in.Name) == "" {
+			in.Name = in.Key
+		}
+		if in.Settings == nil {
+			in.Settings = map[string]any{}
+		}
+		if in.StreamSettings == nil {
+			in.StreamSettings = map[string]any{}
+		}
+		if in.Sniffing == nil {
+			in.Sniffing = map[string]any{}
+		}
+	}
+	for _, c := range p.State.Clients {
+		if !seenKey[c.Inbound] {
+			p.mu.Unlock()
+			writeErr(w, http.StatusBadRequest, fmt.Sprintf("客户端 %s 绑定的入站 %s 不能删除", c.Name, c.Inbound))
+			return
+		}
+	}
+	old := p.State.Inbounds
+	p.State.Inbounds = list
+	_ = p.saveLocked()
+	p.mu.Unlock()
+
+	if err := p.reload("update inbounds"); err != nil {
+		p.mu.Lock()
+		p.State.Inbounds = old
+		_ = p.saveLocked()
+		p.mu.Unlock()
+		writeErr(w, http.StatusBadRequest, "应用失败（已回滚）: "+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }

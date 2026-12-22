@@ -100,7 +100,9 @@ func (x *Xray) TestConfig(path string) error {
 // Apply validates cfg, atomically writes it to cfgPath and restarts xray.
 // On validation failure the on-disk config and the running process are untouched.
 func (x *Xray) Apply(cfg []byte, reason string) error {
-	tmp := x.cfgPath + ".new"
+	// Xray picks the config parser from the file extension, so the temporary
+	// file must also end with ".json".
+	tmp := x.cfgPath + ".new.json"
 	if err := os.WriteFile(tmp, cfg, 0o600); err != nil {
 		return err
 	}

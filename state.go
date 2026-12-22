@@ -76,6 +76,10 @@ type Client struct {
 	// GroupName is the subscription group name hint (URL ?remarks=). Empty
 	// means "use the client name".
 	GroupName string `json:"group_name,omitempty"`
+	// Alias is the display name of the node/line in subscription links
+	// (share link fragment, Clash/JSON proxy name). Empty means "use the
+	// client name"; the client name itself stays as the Xray email/stat key.
+	Alias     string `json:"alias,omitempty"`
 	Note      string `json:"note,omitempty"`
 	CreatedAt int64  `json:"created_at"`
 }

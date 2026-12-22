@@ -316,6 +316,7 @@ func (p *Panel) handleOverview(w http.ResponseWriter, r *http.Request) {
 			"expire_at": c.ExpireAt, "quota_bytes": c.QuotaBytes,
 			"used_up": c.UsedUp, "used_down": c.UsedDown, "used_total": c.UsedUp + c.UsedDown,
 			"group_name": c.GroupName, "group_effective": effectiveGroupName(c),
+			"alias": c.Alias, "alias_effective": effectiveAlias(c),
 			"sub_url":       subURL,
 			"sub_url_clash": appendQuery(subURL, "format=clash"),
 			"sub_url_json":  appendQuery(subURL, "format=json"),
@@ -349,6 +350,7 @@ type createClientReq struct {
 	ExpireDays float64 `json:"expire_days"`
 	QuotaGB    float64 `json:"quota_gb"`
 	GroupName  string  `json:"group_name"`
+	Alias      string  `json:"alias"`
 	Note       string  `json:"note"`
 }
 
@@ -374,6 +376,11 @@ func (p *Panel) handleClientsCreate(w http.ResponseWriter, r *http.Request) {
 	groupName := strings.TrimSpace(req.GroupName)
 	if !validGroupName(groupName) {
 		writeErr(w, http.StatusBadRequest, "分组名最长 40 个字符，不能包含控制字符")
+		return
+	}
+	alias := strings.TrimSpace(req.Alias)
+	if !validGroupName(alias) {
+		writeErr(w, http.StatusBadRequest, "线路别名最长 40 个字符，不能包含控制字符")
 		return
 	}
 	now := time.Now().Unix()
@@ -402,6 +409,7 @@ func (p *Panel) handleClientsCreate(w http.ResponseWriter, r *http.Request) {
 		Token:     newSubToken(),
 		Enable:    true,
 		GroupName: groupName,
+		Alias:     alias,
 		Note:      strings.TrimSpace(req.Note),
 		CreatedAt: now,
 	}
@@ -460,6 +468,7 @@ type updateClientReq struct {
 	ExpireDays *float64 `json:"expire_days"`
 	QuotaGB    *float64 `json:"quota_gb"`
 	GroupName  *string  `json:"group_name"`
+	Alias      *string  `json:"alias"`
 	Note       *string  `json:"note"`
 }
 
@@ -530,6 +539,15 @@ func (p *Panel) handleClientUpdate(w http.ResponseWriter, r *http.Request, id st
 			return
 		}
 		c.GroupName = g
+	}
+	if req.Alias != nil {
+		a := strings.TrimSpace(*req.Alias)
+		if !validGroupName(a) {
+			p.mu.Unlock()
+			writeErr(w, http.StatusBadRequest, "线路别名最长 40 个字符，不能包含控制字符")
+			return
+		}
+		c.Alias = a
 	}
 	if req.Note != nil {
 		c.Note = strings.TrimSpace(*req.Note)

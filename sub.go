@@ -44,6 +44,15 @@ func effectiveGroupName(c *Client) string {
 	return c.Name
 }
 
+// effectiveAlias is the display name of the node/line in share links.
+// It does not affect the Xray email or traffic stats key (those use Name).
+func effectiveAlias(c *Client) string {
+	if a := strings.TrimSpace(c.Alias); a != "" {
+		return a
+	}
+	return c.Name
+}
+
 // appendQuery appends raw query parameters to a URL that may already have "?".
 func appendQuery(u, extra string) string {
 	if extra == "" {
@@ -145,6 +154,7 @@ func (p *Panel) subHandler() http.Handler {
 // buildShareLink renders a v2rayN-compatible share link for one client.
 func buildShareLink(c *Client, def *InboundDef, host string) string {
 	sh := def.Share
+	alias := effectiveAlias(c)
 	switch def.Protocol {
 	case "vless":
 		q := url.Values{}
@@ -161,11 +171,11 @@ func buildShareLink(c *Client, def *InboundDef, host string) string {
 			q.Set("spx", sh.SpiderX)
 		}
 		q.Set("type", "tcp")
-		return fmt.Sprintf("vless://%s@%s:%d?%s#%s", c.ID, host, def.Port, q.Encode(), url.PathEscape(c.Name))
+		return fmt.Sprintf("vless://%s@%s:%d?%s#%s", c.ID, host, def.Port, q.Encode(), url.PathEscape(alias))
 	case "vmess":
 		m := map[string]string{
 			"v":    "2",
-			"ps":   c.Name,
+			"ps":   alias,
 			"add":  host,
 			"port": strconv.Itoa(def.Port),
 			"id":   c.ID,
@@ -188,7 +198,7 @@ func buildClashYAML(c *Client, def *InboundDef, host string) string {
 	sh := def.Share
 	var b strings.Builder
 	b.WriteString("proxies:\n")
-	fmt.Fprintf(&b, "  - name: %q\n", c.Name)
+	fmt.Fprintf(&b, "  - name: %q\n", effectiveAlias(c))
 	switch def.Protocol {
 	case "vless":
 		b.WriteString("    type: vless\n")
@@ -235,7 +245,7 @@ func buildClashYAML(c *Client, def *InboundDef, host string) string {
 func buildJSONProxies(c *Client, def *InboundDef, host string) map[string]any {
 	sh := def.Share
 	p := map[string]any{
-		"name":   c.Name,
+		"name":   effectiveAlias(c),
 		"type":   def.Protocol,
 		"server": host,
 		"port":   def.Port,

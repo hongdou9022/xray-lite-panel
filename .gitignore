@@ -1,0 +1,6 @@
+/panel
+/panel.exe
+*.exe
+*.test
+*.out
+.DS_Store

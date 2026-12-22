@@ -1,0 +1,175 @@
+# xray-lite-panel
+
+一个面向个人 / 小圈子使用的 **轻量级 Xray 管理面板**：一个 Go 单二进制、一个 Docker 镜像，内置在 `teddysun/xray:latest` 之上。
+
+没有广告、没有用不到的功能，只做几件事：
+
+- 单管理员登录（bcrypt + HMAC 签名 Session Cookie，登录失败限速）
+- 客户端管理：添加 / 启用 / 停用 / 删除；按 **到期时间** 与 **流量上限** 自动下线，也可以在网页上一键停用让订阅立即失效
+- 订阅链接：`http://<host>:<sub_port><sub_path><token>`，返回 v2rayN 兼容的 base64 链接，附带 `Subscription-Userinfo` 流量/到期头
+- 生成 Xray `config.json` → `xray -test` 校验 → 重启子进程（约 0.3–0.5 秒）；校验失败不会破坏现有配置
+- 通过 Xray 官方 **StatsService gRPC**（`127.0.0.1:62789`，纯 protobuf 手工编解码，不依赖 xray-core Go 模块）统计每个客户端的上下行流量
+- 显示 Xray 运行状态、版本、PID、运行时长与最近 200 行日志，可手动重启
+
+## 架构
+
+```
+┌──────────────────────────── 容器（host 网络） ────────────────────────────┐
+│  ENTRYPOINT: /app/panel（PID 1）                                          │
+│    ├─ 2053 管理面板 HTTP（/<安全码>/）                                  │
+│    ├─ 2096 订阅 HTTP（/sub/<token>）                                      │
+│    ├─ 每 20s 轮询 StatsService 统计流量；到期/超额时自动重建配置并重载       │
+│    └─ 子进程: /usr/bin/xray -config /etc/xray/config.json                 │
+│                    ▲ StatsService 127.0.0.1:62789 (tunnel inbound)       │
+└───────────────────────────────────────────────────────────────────────────┘
+挂载卷 /srv/docker_data/xray  →  /etc/xray
+  ├─ panel.json     面板状态（管理员、入站模板、客户端、已用流量）
+  ├─ config.json    由面板自动生成的 Xray 配置
+  └─ config.json.new / *.bak
+```
+
+### 为什么这样设计
+
+- **基于 `teddysun/xray:latest`**：镜像里的 Xray 与上游完全一致，面板只负责拉起并守护子进程。
+- **CI 检测上游 digest**：GitHub Actions 每天检查 `teddysun/xray:latest` 的 digest 与已发布镜像的 label `org.xray-lite-panel.base-digest` 是否一致，变了（或代码有 push / 手动触发）才重新构建并推送镜像。这样 watchtower 每天检查时不会因为镜像无意义地重建容器；上游一更新，第二天凌晨 watchtower 就会自动把容器换成新 Xray。
+- **状态与代码分离**：私钥、UUID 等敏感参数只存在于服务器上的 `panel.json`，仓库里没有任何私人配置。
+
+## 镜像与自动更新
+
+- 镜像地址：`ghcr.io/hongdou9022/xray-lite-panel:latest`（首次推送后需在 GitHub Package 设置里改为 Public，或让服务器 `docker login ghcr.io`）
+- 工作流：[`.github/workflows/build.yml`](.github/workflows/build.yml)
+  - 触发：`push main`、每日定时 `23 3 * * *`（UTC）、`workflow_dispatch`
+  - 定时任务逻辑：`UPSTREAM digest != 已发布镜像 label` 才构建，否则跳过
+  - 构建时写入 label：`org.xray-lite-panel.base-digest=<teddysun/xray:latest digest>`
+- 服务器上的 watchtower 默认会定时检查所有容器，发现 `ghcr.io/hongdou9022/xray-lite-panel:latest` 有新 digest 即自动重建容器；`panel.json` 在挂载卷里，状态不丢。
+
+## 部署
+
+`docker-compose.yml`（示例见 [`docker-compose.example.yml`](docker-compose.example.yml)）：
+
+```yaml
+services:
+  xray:
+    image: ghcr.io/hongdou9022/xray-lite-panel:latest
+    container_name: xray
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - /srv/docker_data/xray:/etc/xray
+```
+
+### 首次启动前：准备 `panel.json`
+
+面板启动时读取 `/etc/xray/panel.json`（可用 `-state` 或 `PANEL_STATE` 覆盖）。需要先生成管理员密码哈希：
+
+```bash
+docker run --rm --entrypoint /app/panel ghcr.io/hongdou9022/xray-lite-panel:latest -hash-password '你的面板密码'
+```
+
+然后写入 `panel.json`（`/srv/docker_data/xray/panel.json`，权限 `600`）：
+
+```jsonc
+{
+  "version": 1,
+  "settings": {
+    "admin_user": "admin",
+    "admin_pass_hash": "$2a$10$....",          // 上面的 -hash-password 输出
+    "session_secret": "<64位随机hex>",           // 可随意随机：openssl rand -hex 32
+    "panel_listen": ":2053",
+    "panel_base_path": "/yourpath",             // 面板 URL 前缀，留空则挂在 /
+    "sub_listen": ":2096",
+    "sub_path": "/sub/",
+    "public_host": "你的服务器IP或域名",
+    "xray_bin": "/usr/bin/xray",
+    "xray_config": "/etc/xray/config.json",
+    "api_port": 62789
+  },
+  "inbounds": [
+    {
+      "key": "reality",
+      "name": "VLESS-Reality-443",
+      "protocol": "vless",
+      "port": 443,
+      "enable": true,
+      "settings": { "decryption": "none" },
+      "stream_settings": {
+        "network": "tcp",
+        "security": "reality",
+        "realitySettings": {
+          "show": false,
+          "dest": "www.oracle.com:443",
+          "xver": 0,
+          "serverNames": ["www.oracle.com"],
+          "privateKey": "<你的Reality私钥>",
+          "shortIds": ["<shortId>"]
+        }
+      },
+      "sniffing": { "enabled": true, "destOverride": ["http", "tls", "quic"], "routeOnly": true },
+      "share": {
+        "sni": "www.oracle.com",
+        "public_key": "<Reality公钥>",
+        "short_id": "<shortId>",
+        "spider_x": "/",
+        "fingerprint": "chrome",
+        "flow": "xtls-rprx-vision"
+      }
+    }
+  ],
+  "clients": [
+    {
+      "id": "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx",  // UUID（vless/vmess 的 id）
+      "name": "me",                                    // 唯一，也是 Xray email / 流量统计 key，仅字母数字 _ . -
+      "inbound": "reality",
+      "token": "<订阅token，随机hex>",
+      "enable": true,
+      "expire_at": 0,                                  // unix 秒，0=永久
+      "quota_bytes": 0,                                // 0=不限
+      "used_up": 0,
+      "used_down": 0,
+      "raw_up": 0,
+      "raw_down": 0,
+      "created_at": 1766400000
+    }
+  ]
+}
+```
+
+启动后访问 `http://<public_host>:2053<panel_base_path>/` 登录面板。
+
+- 客户端 `status` 计算顺序：`disabled`（手动停用）→ `expired`（到期）→ `quota`（超额）→ `active`。只有 `active` 的客户端会写进 Xray 配置并出现在订阅里；订阅对非 active 返回 `403`，客户端刷新订阅就会停用该节点。
+- 修改配置/客户端后：写临时文件 → `xray -test -config` 校验 → 原子替换 `config.json` → SIGTERM 旧子进程 → 启动新子进程。校验失败会回滚内存状态并保持旧配置继续运行。
+
+## 面板 API 摘要
+
+所有接口都在 `panel_base_path` 之下，除登录外需要登录 Cookie。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | `/api/login` | `{username,password}` |
+| POST | `/api/logout` | 退出 |
+| GET | `/api/overview` | Xray 状态/日志、入站、客户端列表（含订阅链接与实时状态） |
+| POST | `/api/clients` | `{name,inbound,expire_days,quota_gb,note}` 新增客户端 |
+| POST | `/api/clients/<id>/update` | `{name?,enable?,expire_days?,quota_gb?,note?}` 修改 |
+| POST | `/api/clients/<id>/delete` | 删除 |
+| POST | `/api/xray/restart` | 重启 Xray 子进程 |
+| POST | `/api/password` | `{old,new}` 修改密码（同时轮换 Session 密钥） |
+| GET | `/api/config` | 查看当前生成的 Xray 配置（含敏感信息，仅管理员） |
+
+## 本地构建
+
+```bash
+go build -o panel .
+go build -race -o panel .   # 可选
+```
+
+CI 使用 `golang:1.23-alpine` 构建，运行阶段直接 `FROM teddysun/xray:latest`。
+
+## 安全说明
+
+- 面板与订阅默认走 **HTTP 明文**，公网使用时建议：限制 2053/2096 来源 IP，或前面套 Nginx/Caddy HTTPS；不要把面板端口暴露成无密码访问（本来就有登录）。
+- `panel.json` 含 Reality 私钥、客户端 UUID 与订阅 token，权限务必 `600`，不要提交到任何仓库。
+- 公开仓库里只有代码和示例模板。
+
+## License
+
+MIT

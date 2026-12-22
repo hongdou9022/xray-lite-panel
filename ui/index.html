@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Xray Lite Panel</title>
+<style>
+  :root {
+    --bg: #0d1117; --card: #161b22; --border: #2a313c; --text: #e6edf3; --muted: #8b949e;
+    --green: #3fb950; --red: #f85149; --orange: #d29922; --accent: #2f81f7;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+  [hidden] { display: none !important; }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 20px 16px 60px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 16px; margin-bottom: 14px; }
+  h1 { font-size: 20px; margin: 0; }
+  h2 { font-size: 15px; margin: 0 0 12px; color: var(--muted); font-weight: 600; }
+  input, select, button { font: inherit; color: var(--text); }
+  input, select { background: #0d1117; border: 1px solid var(--border); border-radius: 6px; padding: 7px 10px; outline: none; }
+  input:focus, select:focus { border-color: var(--accent); }
+  button { background: #21262d; border: 1px solid var(--border); border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+  button:hover { border-color: var(--muted); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.danger { color: var(--red); }
+  button:disabled { opacity: .5; cursor: default; }
+  .muted { color: var(--muted); }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .grow { flex: 1; }
+  /* login */
+  #loginView { min-height: 80vh; display: flex; align-items: center; justify-content: center; }
+  #loginView .card { width: 340px; max-width: 92vw; }
+  #loginView h1 { text-align: center; margin-bottom: 18px; }
+  #loginView input { width: 100%; margin-bottom: 10px; }
+  #loginView button { width: 100%; padding: 9px; }
+  #loginErr { color: var(--red); min-height: 20px; margin-top: 8px; font-size: 13px; }
+  /* header */
+  .top { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+  .top .spacer { flex: 1; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; margin-right: 6px; vertical-align: 1px; }
+  .dot.ok { background: var(--green); box-shadow: 0 0 6px var(--green); }
+  .dot.bad { background: var(--red); }
+  /* form */
+  .addform { display: flex; gap: 8px; flex-wrap: wrap; }
+  .addform input, .addform select { min-width: 110px; }
+  /* table */
+  .tablewrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; white-space: nowrap; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); font-weight: 500; font-size: 13px; }
+  tr:last-child td { border-bottom: none; }
+  .badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; border: 1px solid; }
+  .badge.active { color: var(--green); border-color: rgba(63,185,80,.4); background: rgba(63,185,80,.1); }
+  .badge.disabled { color: var(--muted); border-color: var(--border); }
+  .badge.expired { color: var(--orange); border-color: rgba(210,153,34,.4); background: rgba(210,153,34,.1); }
+  .badge.quota { color: var(--red); border-color: rgba(248,81,73,.4); background: rgba(248,81,73,.1); }
+  code.sub { font-size: 12px; color: var(--muted); max-width: 230px; display: inline-block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
+  .actions { display: flex; gap: 6px; flex-wrap: wrap; }
+  .actions button { padding: 3px 8px; font-size: 12px; }
+  pre.logs { background: #0d1117; border: 1px solid var(--border); border-radius: 6px; padding: 10px; max-height: 240px; overflow: auto; font-size: 12px; color: var(--muted); white-space: pre-wrap; word-break: break-all; }
+  details summary { cursor: pointer; color: var(--muted); }
+  .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #21262d; border: 1px solid var(--border); border-radius: 8px; padding: 8px 16px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90vw; }
+  .toast.show { opacity: 1; }
+  .toast.err { border-color: var(--red); color: #ffb3ad; }
+</style>
+</head>
+<body>
+
+<div id="loginView" hidden>
+  <form class="card" id="loginForm">
+    <h1>Xray Lite Panel</h1>
+    <input id="loginUser" placeholder="用户名" autocomplete="username" required>
+    <input id="loginPass" type="password" placeholder="密码" autocomplete="current-password" required>
+    <button class="primary" type="submit">登录</button>
+    <div id="loginErr"></div>
+  </form>
+</div>
+
+<div id="appView" class="wrap" hidden>
+  <div class="top">
+    <h1>Xray Lite Panel</h1>
+    <span class="muted" id="verText"></span>
+    <span class="spacer"></span>
+    <button id="btnPwd">修改密码</button>
+    <button id="btnLogout">退出</button>
+  </div>
+
+  <div class="card row">
+    <span id="xrayDot" class="dot bad"></span>
+    <b id="xrayState">加载中…</b>
+    <span class="muted" id="xrayMeta"></span>
+    <span class="spacer grow"></span>
+    <button id="btnRestart">重启 Xray</button>
+  </div>
+
+  <div class="card">
+    <h2>添加客户端</h2>
+    <form class="addform" id="addForm">
+      <input id="fName" placeholder="名称（英文/数字）" maxlength="32" required>
+      <select id="fInbound"></select>
+      <input id="fDays" type="number" min="0" step="1" placeholder="有效期天数（0=永久）">
+      <input id="fQuota" type="number" min="0" step="0.1" placeholder="流量上限 GB（0=不限）">
+      <button class="primary" type="submit">添加</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <h2>客户端</h2>
+    <div class="tablewrap">
+      <table>
+        <thead>
+          <tr><th>名称</th><th>入站</th><th>状态</th><th>到期</th><th>已用流量</th><th>订阅链接</th><th>操作</th></tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+    <div id="emptyTip" class="muted" style="padding:12px 0" hidden>还没有客户端，先在上面添加一个吧。</div>
+  </div>
+
+  <div class="card">
+    <details>
+      <summary>Xray 日志（最近 200 行）</summary>
+      <pre class="logs" id="logsBox">暂无日志</pre>
+    </details>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  const BASE = location.pathname.replace(/\/+$/, ''); // '' or '/hongda...'
+  let state = null;
+  let refreshTimer = null;
+
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+  function toast(msg, isErr) {
+    const t = $('toast');
+    t.textContent = msg;
+    t.className = 'toast show' + (isErr ? ' err' : '');
+    clearTimeout(t._timer);
+    t._timer = setTimeout(() => { t.className = 'toast'; }, 2600);
+  }
+
+  async function api(path, opts) {
+    opts = opts || {};
+    const res = await fetch(BASE + path, Object.assign({
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin'
+    }, opts));
+    let data = {};
+    try { data = await res.json(); } catch (e) {}
+    if (!res.ok) {
+      const err = new Error(data.error || ('HTTP ' + res.status));
+      err.status = res.status;
+      throw err;
+    }
+    return data;
+  }
+
+  function fmtBytes(n) {
+    n = Number(n) || 0;
+    if (n < 1024) return n + ' B';
+    const u = ['KB', 'MB', 'GB', 'TB', 'PB'];
+    let i = -1;
+    do { n /= 1024; i++; } while (n >= 1024 && i < u.length - 1);
+    return n.toFixed(n >= 100 ? 0 : (n >= 10 ? 1 : 2)) + ' ' + u[i];
+  }
+
+  function fmtExpire(ts, now) {
+    if (!ts) return '永久';
+    const d = new Date(ts * 1000);
+    const date = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    const leftDays = Math.ceil((ts - now) / 86400);
+    if (ts <= now) return date + '（已过期）';
+    return date + '（剩 ' + leftDays + ' 天）';
+  }
+
+  function fmtUptime(ts) {
+    if (!ts) return '';
+    let s = Math.max(0, Math.floor(Date.now() / 1000 - ts));
+    if (s < 60) return s + ' 秒';
+    if (s < 3600) return Math.floor(s / 60) + ' 分钟';
+    if (s < 86400) return Math.floor(s / 3600) + ' 小时 ' + Math.floor((s % 3600) / 60) + ' 分';
+    return Math.floor(s / 86400) + ' 天 ' + Math.floor((s % 86400) / 3600) + ' 小时';
+  }
+
+  function showLogin() {
+    $('appView').hidden = true;
+    $('loginView').hidden = false;
+    clearInterval(refreshTimer);
+    refreshTimer = null;
+    setTimeout(() => $('loginUser').focus(), 50);
+  }
+
+  function showApp() {
+    $('loginView').hidden = true;
+    $('appView').hidden = false;
+    if (!refreshTimer) refreshTimer = setInterval(() => { if (!document.hidden) refresh(); }, 15000);
+  }
+
+  function render() {
+    const d = state;
+    const x = d.xray;
+    $('xrayDot').className = 'dot ' + (x.running ? 'ok' : 'bad');
+    $('xrayState').textContent = x.running ? 'Xray 运行中' : 'Xray 已停止';
+    const metas = [];
+    if (x.version) metas.push(x.version);
+    if (x.running && x.started_at) metas.push('已运行 ' + fmtUptime(x.started_at));
+    $('xrayMeta').textContent = metas.join(' · ');
+    $('verText').textContent = x.version || '';
+
+    // inbound select
+    const sel = $('fInbound');
+    const cur = sel.value;
+    sel.innerHTML = d.inbounds.filter(i => i.enable).map(i =>
+      `<option value="${esc(i.key)}">${esc(i.name)} (${i.port})</option>`).join('');
+    if (cur && [...sel.options].some(o => o.value === cur)) sel.value = cur;
+
+    // rows
+    const now = d.server_time;
+    const statusText = { active: '正常', disabled: '已停用', expired: '已过期', quota: '流量超额' };
+    $('tbody').innerHTML = d.clients.map(c => {
+      const quota = c.quota_bytes > 0 ? fmtBytes(c.quota_bytes) : '不限';
+      const pct = c.quota_bytes > 0 ? Math.min(100, Math.round(c.used_total / c.quota_bytes * 100)) + '%' : '';
+      return `<tr data-id="${esc(c.id)}">
+        <td><b>${esc(c.name)}</b>${c.note ? `<div class="muted" style="font-size:12px">${esc(c.note)}</div>` : ''}</td>
+        <td>${esc(c.inbound_name)}</td>
+        <td><span class="badge ${esc(c.status)}">${statusText[c.status] || c.status}</span></td>
+        <td>${fmtExpire(c.expire_at, now)}</td>
+        <td>${fmtBytes(c.used_total)} / ${quota}${pct ? ` <span class="muted">(${pct})</span>` : ''}</td>
+        <td><code class="sub" title="${esc(c.sub_url)}">${esc(c.sub_url)}</code>
+            <button data-act="copy" data-id="${esc(c.id)}">复制</button></td>
+        <td><div class="actions">
+          <button data-act="toggle" data-id="${esc(c.id)}">${c.enable ? '停用' : '启用'}</button>
+          <button data-act="renew" data-id="${esc(c.id)}">改有效期</button>
+          <button data-act="quota" data-id="${esc(c.id)}">改流量上限</button>
+          <button data-act="del" class="danger" data-id="${esc(c.id)}">删除</button>
+        </div></td>
+      </tr>`;
+    }).join('');
+    $('emptyTip').hidden = d.clients.length > 0;
+
+    const logs = x.logs && x.logs.length ? x.logs.slice(-200).join('\n') : '暂无日志';
+    $('logsBox').textContent = logs;
+  }
+
+  async function refresh() {
+    try {
+      state = await api('/api/overview');
+      showApp();
+      render();
+    } catch (e) {
+      if (e.status === 401) showLogin();
+      else toast(e.message, true);
+    }
+  }
+
+  // ---- login ----
+  $('loginForm').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    $('loginErr').textContent = '';
+    try {
+      await api('/api/login', { method: 'POST', body: JSON.stringify({ username: $('loginUser').value.trim(), password: $('loginPass').value }) });
+      $('loginPass').value = '';
+      await refresh();
+    } catch (e) {
+      $('loginErr').textContent = e.message;
+    }
+  });
+
+  $('btnLogout').addEventListener('click', async () => {
+    try { await api('/api/logout', { method: 'POST', body: '{}' }); } catch (e) {}
+    showLogin();
+  });
+
+  $('btnPwd').addEventListener('click', async () => {
+    const oldP = prompt('请输入原密码');
+    if (!oldP) return;
+    const newP = prompt('请输入新密码（至少 8 位）');
+    if (!newP) return;
+    try {
+      await api('/api/password', { method: 'POST', body: JSON.stringify({ old: oldP, 'new': newP }) });
+      toast('密码已修改');
+    } catch (e) { toast(e.message, true); }
+  });
+
+  $('btnRestart').addEventListener('click', async () => {
+    if (!confirm('确定重启 Xray 吗？所有连接会断开约 1 秒。')) return;
+    $('btnRestart').disabled = true;
+    try {
+      await api('/api/xray/restart', { method: 'POST', body: '{}' });
+      toast('Xray 已重启');
+      await refresh();
+    } catch (e) { toast(e.message, true); }
+    $('btnRestart').disabled = false;
+  });
+
+  // ---- add client ----
+  $('addForm').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const body = {
+      name: $('fName').value.trim(),
+      inbound: $('fInbound').value,
+      expire_days: parseFloat($('fDays').value) || 0,
+      quota_gb: parseFloat($('fQuota').value) || 0,
+    };
+    if (!body.name) { toast('请填写名称', true); return; }
+    try {
+      await api('/api/clients', { method: 'POST', body: JSON.stringify(body) });
+      $('fName').value = ''; $('fDays').value = ''; $('fQuota').value = '';
+      toast('已添加');
+      await refresh();
+    } catch (e) { toast(e.message, true); }
+  });
+
+  // ---- row actions ----
+  $('tbody').addEventListener('click', async (ev) => {
+    const btn = ev.target.closest('button[data-act]');
+    if (!btn || !state) return;
+    const id = btn.dataset.id;
+    const act = btn.dataset.act;
+    const c = state.clients.find(x => x.id === id);
+    if (!c) return;
+    try {
+      if (act === 'copy') {
+        try {
+          await navigator.clipboard.writeText(c.sub_url);
+        } catch (e) {
+          const ta = document.createElement('textarea');
+          ta.value = c.sub_url; document.body.appendChild(ta); ta.select();
+          document.execCommand('copy'); ta.remove();
+        }
+        toast('订阅链接已复制');
+        return;
+      }
+      if (act === 'toggle') {
+        await api('/api/clients/' + id + '/update', { method: 'POST', body: JSON.stringify({ enable: !c.enable }) });
+        toast(c.enable ? '已停用' : '已启用');
+      } else if (act === 'renew') {
+        const curDays = c.expire_at ? Math.max(1, Math.round((c.expire_at - state.server_time) / 86400)) : 0;
+        const v = prompt('有效天数（从今天起算，0 = 永久）', String(curDays || 30));
+        if (v === null) return;
+        const days = parseFloat(v);
+        if (isNaN(days) || days < 0) { toast('天数无效', true); return; }
+        await api('/api/clients/' + id + '/update', { method: 'POST', body: JSON.stringify({ expire_days: days }) });
+        toast('有效期已更新');
+      } else if (act === 'quota') {
+        const curGB = c.quota_bytes > 0 ? +(c.quota_bytes / 1024 / 1024 / 1024).toFixed(2) : 0;
+        const v = prompt('流量上限 GB（0 = 不限）', String(curGB));
+        if (v === null) return;
+        const gb = parseFloat(v);
+        if (isNaN(gb) || gb < 0) { toast('数值无效', true); return; }
+        await api('/api/clients/' + id + '/update', { method: 'POST', body: JSON.stringify({ quota_gb: gb }) });
+        toast('流量上限已更新');
+      } else if (act === 'del') {
+        if (!confirm('确定删除客户端「' + c.name + '」吗？此操作不可恢复。')) return;
+        await api('/api/clients/' + id + '/delete', { method: 'POST', body: '{}' });
+        toast('已删除');
+      }
+      await refresh();
+    } catch (e) { toast(e.message, true); }
+  });
+
+  refresh();
+})();
+</script>
+</body>
+</html>

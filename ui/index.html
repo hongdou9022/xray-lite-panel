@@ -90,7 +90,7 @@
   .legend { display: inline-flex; gap: 14px; align-items: center; }
   .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
   /* left/right layout */
-  .layout { display: flex; min-height: 100vh; align-items: stretch; }
+  .layout { display: flex; min-height: 100vh; align-items: stretch; max-width: 1440px; margin: 0 auto; }
   .sidebar { width: 210px; flex-shrink: 0; background: var(--card); border-right: 1px solid var(--border); padding: 18px 14px; display: flex; flex-direction: column; gap: 20px; position: sticky; top: 0; height: 100vh; overflow-y: auto; }
   .brand h1 { font-size: 18px; line-height: 1.3; }
   .brand #verText { display: block; margin-top: 4px; word-break: break-word; }
@@ -100,8 +100,15 @@
   .nav button.active { color: var(--text); background: #21262d; border-color: var(--border); }
   .sidebar-foot { margin-top: auto; display: flex; flex-direction: column; gap: 6px; }
   .sidebar-foot button { width: 100%; }
-  .main { flex: 1; min-width: 0; max-width: 1320px; padding: 20px 22px 60px; }
+  .main { flex: 1; min-width: 0; padding: 20px 22px 60px; display: flex; flex-direction: column; align-items: center; }
+  .main > * { width: 100%; max-width: 1100px; }
   .statusbar { margin-bottom: 14px; }
+  /* change password modal */
+  .formfield { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; }
+  .formfield label { font-size: 12px; color: var(--muted); }
+  .formfield input { width: 100%; }
+  .pwd-err { color: var(--red); font-size: 12px; min-height: 18px; margin-top: 2px; }
+  .pwd-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
   @media (max-width: 760px) {
     .layout { flex-direction: column; }
     .sidebar { width: auto; height: auto; position: static; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px; border-right: none; border-bottom: 1px solid var(--border); }
@@ -311,6 +318,34 @@
   </div>
 </div>
 
+<!-- 修改密码弹窗 -->
+<div id="pwdModal" class="modal" hidden>
+  <form class="modal-card" id="pwdForm" style="width:360px">
+    <div class="row" style="margin-bottom:14px">
+      <b>修改密码</b>
+      <span class="grow"></span>
+      <button type="button" id="pwdClose">关闭</button>
+    </div>
+    <div class="formfield">
+      <label for="pwdOld">原密码</label>
+      <input id="pwdOld" type="password" autocomplete="current-password" required>
+    </div>
+    <div class="formfield">
+      <label for="pwdNew">新密码（至少 8 位）</label>
+      <input id="pwdNew" type="password" autocomplete="new-password" minlength="8" maxlength="128" required>
+    </div>
+    <div class="formfield">
+      <label for="pwdNew2">确认新密码</label>
+      <input id="pwdNew2" type="password" autocomplete="new-password" minlength="8" maxlength="128" required>
+    </div>
+    <div class="pwd-err" id="pwdErr"></div>
+    <div class="pwd-actions">
+      <button type="button" id="pwdCancel">取消</button>
+      <button type="submit" class="primary" id="pwdSubmit">确认修改</button>
+    </div>
+  </form>
+</div>
+
 <div class="toast" id="toast"></div>
 
 <script src="qrcode.js"></script>
@@ -501,15 +536,52 @@
     showLogin();
   });
 
-  $('btnPwd').addEventListener('click', async () => {
-    const oldP = prompt('请输入原密码');
-    if (!oldP) return;
-    const newP = prompt('请输入新密码（至少 8 位）');
-    if (!newP) return;
+  // ---- change password modal ----
+  function openPwdModal() {
+    $('pwdOld').value = '';
+    $('pwdNew').value = '';
+    $('pwdNew2').value = '';
+    $('pwdErr').textContent = '';
+    $('pwdSubmit').disabled = false;
+    $('pwdSubmit').textContent = '确认修改';
+    $('pwdModal').hidden = false;
+    setTimeout(() => $('pwdOld').focus(), 30);
+  }
+  function closePwdModal() { $('pwdModal').hidden = true; }
+
+  $('btnPwd').addEventListener('click', openPwdModal);
+  $('pwdClose').addEventListener('click', closePwdModal);
+  $('pwdCancel').addEventListener('click', closePwdModal);
+  $('pwdModal').addEventListener('click', (ev) => { if (ev.target === $('pwdModal')) closePwdModal(); });
+  $('pwdForm').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const oldP = $('pwdOld').value;
+    const newP = $('pwdNew').value;
+    const newP2 = $('pwdNew2').value;
+    const err = $('pwdErr');
+    err.textContent = '';
+    if (!oldP) { err.textContent = '请输入原密码'; $('pwdOld').focus(); return; }
+    if (newP.length < 8) { err.textContent = '新密码至少 8 位'; $('pwdNew').focus(); return; }
+    if (newP.length > 128) { err.textContent = '新密码最长 128 位'; $('pwdNew').focus(); return; }
+    if (newP !== newP2) { err.textContent = '两次输入的新密码不一致'; $('pwdNew2').focus(); return; }
+    if (newP === oldP) { err.textContent = '新密码不能与原密码相同'; $('pwdNew').focus(); return; }
+    const btn = $('pwdSubmit');
+    btn.disabled = true;
+    btn.textContent = '提交中…';
     try {
       await api('/api/password', { method: 'POST', body: JSON.stringify({ old: oldP, 'new': newP }) });
+      closePwdModal();
       toast('密码已修改');
-    } catch (e) { toast(e.message, true); }
+    } catch (e) {
+      err.textContent = e.message || '修改失败';
+    }
+    btn.disabled = false;
+    btn.textContent = '确认修改';
+  });
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Escape') return;
+    if (!$('pwdModal').hidden) closePwdModal();
+    if (!$('qrModal').hidden) $('qrModal').hidden = true;
   });
 
   $('btnRestart').addEventListener('click', async () => {

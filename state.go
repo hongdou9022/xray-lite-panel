@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"sort"
 	"sync"
 	"time"
 )
@@ -81,7 +82,11 @@ type Client struct {
 	// client name"; the client name itself stays as the Xray email/stat key.
 	Alias     string `json:"alias,omitempty"`
 	Note      string `json:"note,omitempty"`
-	CreatedAt int64  `json:"created_at"`
+	Pinned    bool   `json:"pinned,omitempty"`
+	// SortOrder controls manual display order (smaller first). Pinned clients
+	// are always shown before unpinned ones; SortOrder orders within each group.
+	SortOrder int64 `json:"sort_order,omitempty"`
+	CreatedAt int64 `json:"created_at"`
 }
 
 // Status returns one of: active, disabled, expired, quota.
@@ -198,7 +203,56 @@ func loadState(path string) (*State, error) {
 		return nil, fmt.Errorf("parse %s: %w", path, err)
 	}
 	normalizeSettings(&st.Settings)
+	normalizeClientOrder(st.Clients)
 	return &st, nil
+}
+
+// normalizeClientOrder assigns SortOrder to legacy clients that predate manual
+// ordering, preserving their previous created_at display order.
+func normalizeClientOrder(clients []*Client) {
+	var maxOrder int64
+	var missing []*Client
+	for _, c := range clients {
+		if c.SortOrder > maxOrder {
+			maxOrder = c.SortOrder
+		}
+		if c.SortOrder == 0 {
+			missing = append(missing, c)
+		}
+	}
+	if len(missing) == 0 {
+		return
+	}
+	sort.SliceStable(missing, func(i, j int) bool {
+		if missing[i].CreatedAt != missing[j].CreatedAt {
+			return missing[i].CreatedAt < missing[j].CreatedAt
+		}
+		return missing[i].ID < missing[j].ID
+	})
+	for _, c := range missing {
+		maxOrder++
+		c.SortOrder = maxOrder
+	}
+}
+
+// orderedClients returns a display-ordered copy: pinned first, then SortOrder.
+func orderedClients(clients []*Client) []*Client {
+	out := make([]*Client, len(clients))
+	copy(out, clients)
+	sort.SliceStable(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if a.Pinned != b.Pinned {
+			return a.Pinned
+		}
+		if a.SortOrder != b.SortOrder {
+			return a.SortOrder < b.SortOrder
+		}
+		if a.CreatedAt != b.CreatedAt {
+			return a.CreatedAt < b.CreatedAt
+		}
+		return a.ID < b.ID
+	})
+	return out
 }
 
 func saveState(path string, st *State) error {
@@ -224,6 +278,18 @@ func (p *Panel) findClientLocked(id string) *Client {
 		}
 	}
 	return nil
+}
+
+// nextClientOrderLocked returns an order value that appends a new client after
+// all existing ones.
+func (p *Panel) nextClientOrderLocked() int64 {
+	var maxOrder int64
+	for _, c := range p.State.Clients {
+		if c.SortOrder > maxOrder {
+			maxOrder = c.SortOrder
+		}
+	}
+	return maxOrder + 1
 }
 
 func (p *Panel) findClientByTokenLocked(token string) *Client {

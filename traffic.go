@@ -286,7 +286,7 @@ func (p *Panel) handleTraffic(w http.ResponseWriter, r *http.Request) {
 	type clientInfo struct{ id, name string }
 	p.mu.Lock()
 	clients := make([]clientInfo, 0, len(p.State.Clients))
-	for _, c := range p.State.Clients {
+	for _, c := range orderedClients(p.State.Clients) {
 		clients = append(clients, clientInfo{c.ID, c.Name})
 	}
 	p.mu.Unlock()

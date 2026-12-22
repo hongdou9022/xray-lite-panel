@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -164,6 +163,7 @@ func (p *Panel) webHandler() http.Handler {
 	h("/api/logout", p.handleLogout)
 	h("/api/overview", p.auth(p.handleOverview))
 	h("/api/clients", p.auth(p.handleClientsCreate))
+	h("/api/clients/reorder", p.auth(p.handleClientsReorder))
 	h("/api/clients/", p.auth(p.handleClientItem))
 	h("/api/xray/restart", p.auth(p.handleXrayRestart))
 	h("/api/password", p.auth(p.handlePassword))
@@ -303,8 +303,9 @@ func (p *Panel) handleOverview(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	subBase := subBaseForSettings(s)
-	views := make([]map[string]any, 0, len(p.State.Clients))
-	for _, c := range p.State.Clients {
+	ordered := orderedClients(p.State.Clients)
+	views := make([]map[string]any, 0, len(ordered))
+	for _, c := range ordered {
 		inName := ""
 		if in := p.findInboundLocked(c.Inbound); in != nil {
 			inName = in.Name
@@ -321,6 +322,7 @@ func (p *Panel) handleOverview(w http.ResponseWriter, r *http.Request) {
 			"sub_url_clash": appendQuery(subURL, "format=clash"),
 			"sub_url_json":  appendQuery(subURL, "format=json"),
 			"note":          c.Note, "created_at": c.CreatedAt,
+			"pinned": c.Pinned, "sort_order": c.SortOrder,
 		})
 	}
 	settings := map[string]any{
@@ -331,7 +333,6 @@ func (p *Panel) handleOverview(w http.ResponseWriter, r *http.Request) {
 	}
 	p.mu.Unlock()
 
-	sort.Slice(views, func(i, j int) bool { return views[i]["created_at"].(int64) < views[j]["created_at"].(int64) })
 	writeJSON(w, http.StatusOK, map[string]any{
 		"xray": map[string]any{
 			"running": xs.Running, "version": xs.Version, "started_at": xs.StartedAt,
@@ -411,6 +412,7 @@ func (p *Panel) handleClientsCreate(w http.ResponseWriter, r *http.Request) {
 		GroupName: groupName,
 		Alias:     alias,
 		Note:      strings.TrimSpace(req.Note),
+		SortOrder: p.nextClientOrderLocked(),
 		CreatedAt: now,
 	}
 	if req.ExpireDays > 0 {
@@ -438,6 +440,80 @@ func (p *Panel) handleClientsCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
+}
+
+type reorderClientsReq struct {
+	IDs    []string        `json:"ids"`
+	Pinned map[string]bool `json:"pinned,omitempty"`
+}
+
+// handleClientsReorder persists manual ordering and optional pin changes.
+// Ordering is presentation metadata only, so it does not trigger an Xray reload.
+func (p *Panel) handleClientsReorder(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	var req reorderClientsReq
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 65536)).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+
+	p.mu.Lock()
+	if len(req.IDs) != len(p.State.Clients) {
+		p.mu.Unlock()
+		writeErr(w, http.StatusBadRequest, "排序列表与当前客户端不一致，请刷新后重试")
+		return
+	}
+	byID := make(map[string]*Client, len(p.State.Clients))
+	for _, c := range p.State.Clients {
+		byID[c.ID] = c
+	}
+	seen := make(map[string]bool, len(req.IDs))
+	for _, id := range req.IDs {
+		if seen[id] || byID[id] == nil {
+			p.mu.Unlock()
+			writeErr(w, http.StatusBadRequest, "排序列表与当前客户端不一致，请刷新后重试")
+			return
+		}
+		seen[id] = true
+	}
+	for id := range req.Pinned {
+		if byID[id] == nil {
+			p.mu.Unlock()
+			writeErr(w, http.StatusBadRequest, "客户端不存在")
+			return
+		}
+	}
+
+	type snapshot struct {
+		order  int64
+		pinned bool
+	}
+	prev := make(map[string]snapshot, len(p.State.Clients))
+	for _, c := range p.State.Clients {
+		prev[c.ID] = snapshot{order: c.SortOrder, pinned: c.Pinned}
+	}
+	for id, val := range req.Pinned {
+		byID[id].Pinned = val
+	}
+	for i, id := range req.IDs {
+		byID[id].SortOrder = int64(i + 1)
+	}
+	if err := p.saveLocked(); err != nil {
+		for id, s := range prev {
+			if c := byID[id]; c != nil {
+				c.SortOrder = s.order
+				c.Pinned = s.pinned
+			}
+		}
+		p.mu.Unlock()
+		writeErr(w, http.StatusInternalServerError, "保存排序失败")
+		return
+	}
+	p.mu.Unlock()
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 func (p *Panel) handleClientItem(w http.ResponseWriter, r *http.Request) {

@@ -173,6 +173,8 @@
   .tag.violet { color: #cfc2ff; background: rgba(124, 92, 255, .14); border-color: rgba(124, 92, 255, .24); }
   .tag.amber { color: #fcd68a; background: rgba(251, 191, 36, .1); border-color: rgba(251, 191, 36, .2); }
   .tag.green { color: #86efac; background: rgba(74, 222, 128, .1); border-color: rgba(74, 222, 128, .22); }
+  .tag.pin { color: #fde68a; background: rgba(251, 191, 36, .13); border-color: rgba(251, 191, 36, .28); display: inline-flex; align-items: center; gap: 3px; }
+  .tag.pin svg { width: 11px; height: 11px; }
   .muted { color: var(--muted); }
   .dim { color: var(--dim); }
   .small { font-size: 11.5px; }
@@ -258,11 +260,24 @@
     border: 1px solid var(--border); box-shadow: 0 12px 34px rgba(0, 0, 0, .28);
   }
   .client-card.featured { border-color: rgba(124, 92, 255, .45); box-shadow: 0 12px 34px rgba(0, 0, 0, .28), 0 0 0 1px rgba(124, 92, 255, .12) inset; }
+  .client-card.pinned { border-color: rgba(251, 191, 36, .32); }
+  .client-card.dragging { opacity: .35; transform: scale(.985); }
+  .client-card.drop-before, .client-card.drop-after { outline: 1px solid rgba(124, 92, 255, .7); outline-offset: 2px; }
+  .client-card.drop-before::after, .client-card.drop-after::after { content: ""; position: absolute; left: 0; top: 16px; bottom: 16px; width: 3px; border-radius: 0 3px 3px 0; background: #7c5cff; box-shadow: 0 0 12px rgba(124, 92, 255, .8); }
+  .client-card.drop-after::after { left: auto; right: 0; border-radius: 3px 0 0 3px; }
   .cc-top { display: flex; align-items: center; gap: 11px; margin-bottom: 13px; }
   .cc-top .avatar { width: 42px; height: 42px; border-radius: 13px; font-size: 16px; }
   .cc-name { font-size: 15.5px; font-weight: 750; display: flex; align-items: center; gap: 7px; word-break: break-all; }
   .cc-alias { font-size: 11.5px; color: #c7b8ff; margin-top: 2px; word-break: break-all; }
-  .cc-status { margin-left: auto; align-self: flex-start; }
+  .cc-side { margin-left: auto; display: flex; align-items: center; gap: 5px; flex-shrink: 0; align-self: flex-start; }
+  .cc-status { align-self: center; }
+  .drag-handle { width: 24px; height: 24px; border-radius: 7px; border: 1px solid transparent; background: transparent; color: #5b6a92; display: inline-flex; align-items: center; justify-content: center; padding: 0; cursor: grab; touch-action: none; flex-shrink: 0; }
+  .drag-handle:hover { color: #dbe4ff; background: rgba(124, 142, 255, .1); border-color: var(--border-soft); }
+  .drag-handle:active { cursor: grabbing; }
+  body.dragging-card { user-select: none; -webkit-user-select: none; }
+  .drag-handle svg { width: 14px; height: 14px; }
+  .pin-mini { color: #fcd68a; margin-right: 4px; display: inline-flex; vertical-align: -2px; }
+  .pin-mini svg { width: 12px; height: 12px; }
   .cc-tags { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 13px; }
   .cc-meta { display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; color: var(--dim); margin-bottom: 5px; gap: 8px; }
   .cc-meta b { color: #dbe4ff; font-weight: 650; font-size: 13px; }
@@ -293,6 +308,13 @@
   .mini-act svg { width: 13px; height: 13px; }
   .mini-act:hover { border-color: rgba(124, 92, 255, .4); }
   .mini-act.primary { border-color: rgba(124, 92, 255, .45); background: rgba(124, 92, 255, .18); color: #e2dcff; }
+  .ctx-menu { position: fixed; z-index: 120; min-width: 152px; padding: 5px; border-radius: 11px; border: 1px solid rgba(124, 142, 255, .26); background: #0f1933; box-shadow: 0 18px 44px rgba(0, 0, 0, .55); }
+  .ctx-menu button { width: 100%; height: 32px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: #cfd8f5; font-size: 12.5px; display: flex; align-items: center; gap: 8px; text-align: left; }
+  .ctx-menu button:hover:not(:disabled) { background: rgba(124, 142, 255, .15); color: #fff; }
+  .ctx-menu button:disabled { opacity: .35; cursor: default; }
+  .ctx-menu button svg { width: 14px; height: 14px; flex-shrink: 0; }
+  .ctx-menu button.pin-on { color: #fcd68a; }
+  .ctx-menu .sep { height: 1px; margin: 4px 5px; background: var(--border-soft); }
 
   /* ===== 编辑/添加抽屉 ===== */
   .drawer-wrap { position: fixed; inset: 0; z-index: 40; }
@@ -615,7 +637,7 @@
             <h1>客户端配置</h1>
             <span class="node-pill"><span class="pulse"></span><span id="clientsPill">加载中…</span></span>
           </div>
-          <p class="page-sub">配置线路别名、订阅分组、到期时间、流量配额与订阅链接</p>
+          <p class="page-sub">配置线路别名、订阅分组、到期时间、流量配额；点击卡片右上角手柄可拖动排序</p>
         </div>
         <div class="head-actions">
           <div class="search">
@@ -946,6 +968,9 @@
   </aside>
 </div>
 
+<!-- ===== 客户端排序菜单 ===== -->
+<div id="clientMenu" class="ctx-menu" role="menu" hidden></div>
+
 <!-- ===== 二维码弹窗 ===== -->
 <div id="qrModal" class="modal" hidden>
   <div class="modal-card">
@@ -1022,6 +1047,11 @@
   const ICON_EDIT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
   const ICON_COPY = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
   const ICON_QR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3z"/></svg>';
+  const ICON_GRIP = '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="1.5"/><circle cx="15" cy="6" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="9" cy="18" r="1.5"/><circle cx="15" cy="18" r="1.5"/></svg>';
+  const ICON_SORT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="8" y2="18"/><polyline points="5 9 8 6 11 9"/><line x1="16" y1="18" x2="16" y2="6"/><polyline points="13 15 16 18 19 15"/></svg>';
+  const ICON_PIN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.8a2 2 0 0 1-1.1 1.8l-1 .5A2 2 0 0 0 5.8 15h12.4a2 2 0 0 0-1.1-1.9l-1-.5a2 2 0 0 1-1.1-1.8V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1Z"/></svg>';
+  const ICON_TO_FIRST = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="4" x2="19" y2="4"/><polyline points="9 10 12 7 15 10"/><line x1="12" y1="7" x2="12" y2="20"/></svg>';
+  const ICON_TO_LAST = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="20" x2="19" y2="20"/><polyline points="9 14 12 17 15 14"/><line x1="12" y1="4" x2="12" y2="17"/></svg>';
 
   let state = null;
   let refreshTimer = null;
@@ -1040,6 +1070,18 @@
   let homePending = false;
   let clientSearch = '';
   let clientFilter = 'all';
+  let clientMenuId = null;
+  let dragId = null;
+  let dragPointerId = null;
+  let dragHandleEl = null;
+  let dragStartX = 0;
+  let dragStartY = 0;
+  let dragLastX = 0;
+  let dragLastY = 0;
+  let dragActive = false;
+  let dragScrollRaf = 0;
+  let dropTargetId = null;
+  let dropAfter = false;
   let drawerMode = null;
   let drawerClientId = null;
   let drawerInitial = null;
@@ -1147,6 +1189,7 @@
     $('loginView').hidden = false;
     clearInterval(refreshTimer);
     refreshTimer = null;
+    closeClientMenu();
     closeDrawer();
     $('qrModal').hidden = true;
     $('pwdModal').hidden = true;
@@ -1391,7 +1434,7 @@
       const quota = c.quota_bytes > 0 ? ' / ' + fmtBytes(c.quota_bytes) : '';
       return '<tr>' +
         '<td><div class="who"><div class="avatar ' + avatarClass(i) + '">' + esc(initialOf(c.name)) + '</div>' +
-        '<div><div class="nm">' + esc(c.name) + '</div><div class="sub">别名 · ' + esc(c.alias_effective || c.name) + '</div></div></div></td>' +
+        '<div><div class="nm">' + (c.pinned ? '<span class="pin-mini" title="已置顶">' + ICON_PIN + '</span>' : '') + esc(c.name) + '</div><div class="sub">别名 · ' + esc(c.alias_effective || c.name) + '</div></div></div></td>' +
         '<td><span class="tag ' + ((inboundByKey(c.inbound) || {}).protocol === 'vless' ? 'violet' : '') + '">' + esc(c.inbound_name || c.inbound) + '</span></td>' +
         '<td><span class="status ' + st.cls + '"><span class="dot"></span>' + st.text + '</span></td>' +
         '<td class="small">' + (c.expire_at ? exp.html : '<span class="muted">永久有效</span>') + '</td>' +
@@ -1420,6 +1463,7 @@
   function renderClients() {
     const d = state;
     if (!d) return;
+    if (clientMenuId) closeClientMenu();
     const s = d.settings;
     if (!subBaseDirty) $('subBaseInput').value = s.sub_public_base || '';
     $('subPathTip').textContent = s.sub_path || '/sub/';
@@ -1470,11 +1514,14 @@
           '<div class="usage-line"><span><span class="up">↑ ' + fmtBytes(c.used_up) + '</span> · <span class="down">↓ ' + fmtBytes(c.used_down) + '</span></span><span>不限流量</span></div>';
       }
       const groupTagCls = c.group_effective && c.group_effective !== c.name ? 'amber' : '';
-      return '<article class="client-card' + (c.status === 'active' && c.enable ? '' : '') + '" data-id="' + esc(c.id) + '">' +
+      return '<article class="client-card' + (c.pinned ? ' pinned' : '') + '" data-id="' + esc(c.id) + '">' +
         '<div class="cc-top"><div class="avatar ' + avatarClass(i) + '">' + esc(initialOf(c.name)) + '</div>' +
-        '<div style="min-width:0"><div class="cc-name">' + esc(c.name) + '</div><div class="cc-alias">别名 · ' + esc(c.alias_effective || c.name) + '</div></div>' +
-        '<span class="status ' + st.cls + ' cc-status"><span class="dot"></span>' + st.text + '</span></div>' +
-        '<div class="cc-tags"><span class="tag violet">' + esc(c.inbound_name || c.inbound) + '</span>' +
+        '<div style="min-width:0;flex:1"><div class="cc-name">' + esc(c.name) + '</div><div class="cc-alias">别名 · ' + esc(c.alias_effective || c.name) + '</div></div>' +
+        '<div class="cc-side"><span class="status ' + st.cls + ' cc-status"><span class="dot"></span>' + st.text + '</span>' +
+        '<button class="drag-handle" type="button" data-act="drag" data-id="' + esc(c.id) + '" title="按住拖动排序" aria-label="拖动排序">' + ICON_GRIP + '</button></div></div>' +
+        '<div class="cc-tags">' +
+        (c.pinned ? '<span class="tag pin">' + ICON_PIN + '置顶</span>' : '') +
+        '<span class="tag violet">' + esc(c.inbound_name || c.inbound) + '</span>' +
         (inb.port ? '<span class="tag">端口 ' + inb.port + '</span>' : '') +
         '<span class="tag ' + groupTagCls + '">分组 ' + esc(c.group_effective || c.name) + '</span></div>' +
         '<div class="kv-line" style="border-top:0;padding-top:0"><span>线路别名</span><b>' + esc(c.alias_effective || c.name) +
@@ -1488,6 +1535,7 @@
         '<button class="icon-btn" data-act="qr" data-id="' + esc(c.id) + '" title="二维码">' + ICON_QR + '</button></div>' +
         '<div class="cc-foot"><button class="switch ' + (c.enable ? '' : 'off') + '" data-act="toggle" data-id="' + esc(c.id) + '" title="' + (c.enable ? '停用' : '启用') + '"></button>' +
         '<span class="label">' + (c.enable ? '已启用' : '已停用') + '</span>' +
+        '<button class="mini-act" type="button" data-act="menu" data-id="' + esc(c.id) + '">' + ICON_SORT + '排序</button>' +
         '<button class="mini-act primary" data-act="edit" data-id="' + esc(c.id) + '">' + ICON_EDIT + '编辑配置</button></div>' +
         '</article>';
     }).join('');
@@ -1498,6 +1546,186 @@
     } else {
       empty.hidden = true;
     }
+  }
+
+  function closeClientMenu() {
+    const m = $('clientMenu');
+    if (m) m.hidden = true;
+    clientMenuId = null;
+  }
+
+  function openClientMenu(btn, c) {
+    const list = (state && state.clients) || [];
+    const idx = list.findIndex(x => x.id === c.id);
+    if (idx < 0) return;
+    const pinned = !!c.pinned;
+    const firstSame = list.findIndex(x => !!x.pinned === pinned);
+    const isFirst = idx === firstSame;
+    const isLast = idx === list.length - 1;
+    $('clientMenu').innerHTML =
+      '<button type="button" data-order-act="pin" class="' + (pinned ? 'pin-on' : '') + '">' + ICON_PIN + (pinned ? '取消置顶' : '置顶') + '</button>' +
+      '<div class="sep"></div>' +
+      '<button type="button" data-order-act="first"' + (isFirst ? ' disabled' : '') + '>' + ICON_TO_FIRST + '移到最前</button>' +
+      '<button type="button" data-order-act="last"' + (isLast ? ' disabled' : '') + '>' + ICON_TO_LAST + '移到最后</button>';
+    clientMenuId = c.id;
+    const m = $('clientMenu');
+    m.hidden = false;
+    const r = btn.getBoundingClientRect();
+    const mw = m.offsetWidth, mh = m.offsetHeight;
+    let left = r.right - mw;
+    if (left < 10) left = 10;
+    if (left + mw > window.innerWidth - 10) left = window.innerWidth - mw - 10;
+    let top = r.bottom + 6;
+    if (top + mh > window.innerHeight - 10) top = Math.max(10, r.top - mh - 6);
+    m.style.left = left + 'px';
+    m.style.top = top + 'px';
+  }
+
+  function clientOrderPlan(act, id) {
+    const list = (state && state.clients) || [];
+    const c = list.find(x => x.id === id);
+    if (!c) return null;
+    const pinned = !!c.pinned;
+    const rest = list.filter(x => x.id !== id);
+    const ids = rest.map(x => x.id);
+    const pins = {};
+    if (act === 'pin') {
+      if (pinned) {
+        const at = rest.findIndex(x => !x.pinned);
+        ids.splice(at < 0 ? ids.length : at, 0, id);
+        pins[id] = false;
+        return { ids: ids, pinned: pins, msg: '已取消置顶' };
+      }
+      ids.unshift(id);
+      pins[id] = true;
+      return { ids: ids, pinned: pins, msg: '已置顶' };
+    }
+    if (act === 'first') {
+      const at = rest.findIndex(x => !!x.pinned === pinned);
+      ids.splice(at < 0 ? (pinned ? 0 : ids.length) : at, 0, id);
+      return { ids: ids, pinned: pins, msg: '已移到最前' };
+    }
+    if (act === 'last') {
+      ids.push(id);
+      if (pinned) pins[id] = false;
+      return { ids: ids, pinned: pins, msg: pinned ? '已移到最后并取消置顶' : '已移到最后' };
+    }
+    return null;
+  }
+
+  async function applyClientOrder(plan) {
+    if (!plan || !state) return;
+    const byId = new Map(state.clients.map(c => [c.id, c]));
+    const nextList = plan.ids.map(id => byId.get(id)).filter(Boolean);
+    if (nextList.length !== state.clients.length) return;
+    nextList.forEach(c => {
+      if (plan.pinned && Object.prototype.hasOwnProperty.call(plan.pinned, c.id)) c.pinned = !!plan.pinned[c.id];
+    });
+    state.clients = nextList;
+    renderClients();
+    try {
+      await api('/api/clients/reorder', {
+        method: 'POST',
+        body: JSON.stringify({ ids: plan.ids, pinned: plan.pinned || {} })
+      });
+      if (plan.msg) toast(plan.msg);
+    } catch (e) {
+      if (e.status === 401) { showLogin(); return; }
+      toast(e.message || '保存排序失败', true);
+      await refresh();
+    }
+  }
+
+  function clearDropIndicator() {
+    document.querySelectorAll('#clientGrid .client-card').forEach(el => el.classList.remove('drop-before', 'drop-after'));
+    dropTargetId = null;
+    dropAfter = false;
+  }
+
+  function setDropIndicator(target, after) {
+    document.querySelectorAll('#clientGrid .client-card').forEach(el => {
+      if (el === target) {
+        el.classList.toggle('drop-before', !after);
+        el.classList.toggle('drop-after', after);
+      } else {
+        el.classList.remove('drop-before', 'drop-after');
+      }
+    });
+    dropTargetId = target.dataset.id;
+    dropAfter = !!after;
+  }
+
+  function cleanupDrag() {
+    const el = document.querySelector('#clientGrid .client-card.dragging');
+    if (el) el.classList.remove('dragging');
+    if (dragHandleEl && dragPointerId != null) {
+      try { dragHandleEl.releasePointerCapture(dragPointerId); } catch (e) {}
+    }
+    if (dragScrollRaf) { cancelAnimationFrame(dragScrollRaf); dragScrollRaf = 0; }
+    clearDropIndicator();
+    document.body.classList.remove('dragging-card');
+    dragId = null;
+    dragPointerId = null;
+    dragHandleEl = null;
+    dragActive = false;
+  }
+
+  function updateDragTarget(x, y) {
+    const grid = $('clientGrid');
+    const gr = grid.getBoundingClientRect();
+    if (x < gr.left || x > gr.right || y < gr.top || y > gr.bottom) {
+      if (dropTargetId) clearDropIndicator();
+      return;
+    }
+    const under = document.elementFromPoint(x, y);
+    const overCard = under && under.closest ? under.closest('.client-card') : null;
+    if (!overCard || overCard.dataset.id === dragId) return;
+    const r = overCard.getBoundingClientRect();
+    const after = x > r.left + r.width / 2;
+    if (overCard.dataset.id === dropTargetId && after === dropAfter) return;
+    setDropIndicator(overCard, after);
+  }
+
+  function dragAutoScrollTick() {
+    if (!dragId || !dragActive) { dragScrollRaf = 0; return; }
+    const edge = 70, maxStep = 18;
+    let dy = 0;
+    if (dragLastY < edge) dy = -Math.max(4, Math.min(maxStep, Math.ceil((edge - dragLastY) / edge * maxStep)));
+    else if (dragLastY > window.innerHeight - edge) dy = Math.max(4, Math.min(maxStep, Math.ceil((dragLastY - (window.innerHeight - edge)) / edge * maxStep)));
+    if (dy) {
+      const before = window.scrollY;
+      window.scrollBy(0, dy);
+      if (window.scrollY !== before) updateDragTarget(dragLastX, dragLastY);
+    }
+    dragScrollRaf = requestAnimationFrame(dragAutoScrollTick);
+  }
+
+  function commitClientDrag(src, target, after) {
+    if (!state) return;
+    const list = state.clients || [];
+    const moved = list.find(x => x.id === src);
+    const rest = list.filter(x => x.id !== src);
+    let idx = rest.findIndex(x => x.id === target);
+    if (!moved || idx < 0) return;
+    if (after) idx++;
+    const prefixRaw = rest.findIndex(x => !x.pinned);
+    const prefixLen = prefixRaw < 0 ? rest.length : prefixRaw;
+    const hadPinned = rest.some(x => x.pinned);
+    const hadUnpinned = rest.some(x => !x.pinned);
+    let newPinned = !!moved.pinned;
+    if (!newPinned) {
+      if (hadPinned && idx < prefixLen) newPinned = true;
+    } else if (hadUnpinned && idx > prefixLen) {
+      newPinned = false;
+    }
+    const pins = {};
+    if (newPinned !== !!moved.pinned) pins[src] = newPinned;
+    const ids = rest.map(x => x.id);
+    ids.splice(idx, 0, src);
+    const msg = newPinned !== !!moved.pinned
+      ? (newPinned ? '已置顶并保存排序' : '已取消置顶并保存排序')
+      : '排序已保存';
+    applyClientOrder({ ids: ids, pinned: pins, msg: msg });
   }
 
   function openDrawer(mode, client, focusId) {
@@ -1911,6 +2139,7 @@
     if (ev.key !== 'Escape') return;
     if (!$('qrModal').hidden) $('qrModal').hidden = true;
     else if (!$('pwdModal').hidden) closePwdModal();
+    else if (clientMenuId) closeClientMenu();
     else if (!$('drawerWrap').hidden) closeDrawer();
   });
 
@@ -1953,6 +2182,8 @@
     if (!c) return;
     if (act === 'copy') { await copyText(c.sub_url); toast('订阅链接已复制'); return; }
     if (act === 'qr') { showQR(c); return; }
+    if (act === 'menu') { openClientMenu(btn, c); return; }
+    if (act === 'drag') return;
     if (act === 'edit') { openDrawer('edit', c, null); return; }
     if (act === 'alias') { openDrawer('edit', c, 'cliAlias'); return; }
     if (act === 'group') { openDrawer('edit', c, 'cliGroup'); return; }
@@ -1968,6 +2199,64 @@
       }
     }
   });
+  $('clientGrid').addEventListener('pointerdown', (ev) => {
+    if (ev.button !== 0) return;
+    const h = ev.target.closest('.drag-handle');
+    if (!h) return;
+    const card = h.closest('.client-card');
+    if (!card) return;
+    ev.preventDefault();
+    dragId = card.dataset.id;
+    dragPointerId = ev.pointerId;
+    dragHandleEl = h;
+    dragStartX = ev.clientX;
+    dragStartY = ev.clientY;
+    dragLastX = ev.clientX;
+    dragLastY = ev.clientY;
+    dragActive = false;
+    try { h.setPointerCapture(ev.pointerId); } catch (e) {}
+    dragScrollRaf = requestAnimationFrame(dragAutoScrollTick);
+  });
+  document.addEventListener('pointermove', (ev) => {
+    if (!dragId || ev.pointerId !== dragPointerId) return;
+    if (!dragActive) {
+      if (Math.abs(ev.clientX - dragStartX) < 4 && Math.abs(ev.clientY - dragStartY) < 4) return;
+      dragActive = true;
+      const card = document.querySelector('#clientGrid .client-card[data-id="' + dragId + '"]');
+      if (card) card.classList.add('dragging');
+      document.body.classList.add('dragging-card');
+    }
+    ev.preventDefault();
+    dragLastX = ev.clientX;
+    dragLastY = ev.clientY;
+    updateDragTarget(ev.clientX, ev.clientY);
+  }, { passive: false });
+  document.addEventListener('pointerup', (ev) => {
+    if (!dragId || ev.pointerId !== dragPointerId) return;
+    const src = dragId, target = dropTargetId, after = dropAfter;
+    cleanupDrag();
+    if (!target || target === src) return;
+    commitClientDrag(src, target, after);
+  });
+  document.addEventListener('pointercancel', () => { if (dragId) cleanupDrag(); });
+  window.addEventListener('blur', () => { if (dragId) cleanupDrag(); });
+
+  $('clientMenu').addEventListener('click', async (ev) => {
+    const b = ev.target.closest('button[data-order-act]');
+    if (!b || b.disabled || !clientMenuId || !state) return;
+    const id = clientMenuId, act = b.dataset.orderAct;
+    closeClientMenu();
+    const plan = clientOrderPlan(act, id);
+    if (plan) applyClientOrder(plan);
+  });
+  document.addEventListener('click', (ev) => {
+    if (!clientMenuId) return;
+    if (ev.target.closest && (ev.target.closest('#clientMenu') || ev.target.closest('[data-act="menu"]'))) return;
+    closeClientMenu();
+  });
+  window.addEventListener('scroll', () => { if (clientMenuId) closeClientMenu(); }, true);
+  window.addEventListener('resize', () => { if (clientMenuId) closeClientMenu(); });
+
   $('btnAddClient').addEventListener('click', () => openDrawer('add', null, null));
 
   // 抽屉

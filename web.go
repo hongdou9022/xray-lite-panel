@@ -464,6 +464,7 @@ func (p *Panel) handleClientItem(w http.ResponseWriter, r *http.Request) {
 
 type updateClientReq struct {
 	Name       *string  `json:"name"`
+	Inbound    *string  `json:"inbound"`
 	Enable     *bool    `json:"enable"`
 	ExpireDays *float64 `json:"expire_days"`
 	QuotaGB    *float64 `json:"quota_gb"`
@@ -501,6 +502,21 @@ func (p *Panel) handleClientUpdate(w http.ResponseWriter, r *http.Request, id st
 			return
 		}
 		c.Name = name
+	}
+	if req.Inbound != nil {
+		inKey := strings.TrimSpace(*req.Inbound)
+		def := p.findInboundLocked(inKey)
+		if def == nil {
+			p.mu.Unlock()
+			writeErr(w, http.StatusBadRequest, "入站不存在")
+			return
+		}
+		if def.Protocol != "vless" && def.Protocol != "vmess" {
+			p.mu.Unlock()
+			writeErr(w, http.StatusBadRequest, "不支持的入站协议")
+			return
+		}
+		c.Inbound = inKey
 	}
 	if req.Enable != nil {
 		c.Enable = *req.Enable
@@ -552,7 +568,7 @@ func (p *Panel) handleClientUpdate(w http.ResponseWriter, r *http.Request, id st
 	if req.Note != nil {
 		c.Note = strings.TrimSpace(*req.Note)
 	}
-	needReload := old.Name != c.Name || old.Enable != c.Enable || old.ExpireAt != c.ExpireAt || old.QuotaBytes != c.QuotaBytes
+	needReload := old.Name != c.Name || old.Inbound != c.Inbound || old.Enable != c.Enable || old.ExpireAt != c.ExpireAt || old.QuotaBytes != c.QuotaBytes
 	_ = p.saveLocked()
 	p.mu.Unlock()
 

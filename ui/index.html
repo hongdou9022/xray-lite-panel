@@ -3,314 +3,961 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Xray Lite Panel</title>
+<title>节点控制台 · Xray Lite Panel</title>
 <style>
   :root {
-    --bg: #0d1117; --card: #161b22; --border: #2a313c; --text: #e6edf3; --muted: #8b949e;
-    --green: #3fb950; --red: #f85149; --orange: #d29922; --accent: #2f81f7;
+    --bg: #070b18; --panel: #0f172b; --panel-2: #0c1324;
+    --border: rgba(124, 142, 255, .16); --border-soft: rgba(124, 142, 255, .09);
+    --text: #edf1ff; --muted: #8f9bbd; --dim: #64709a;
+    --violet: #7c5cff; --cyan: #38bdf8; --green: #4ade80; --amber: #fbbf24; --red: #fb7185;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+  html, body { margin: 0; }
+  body {
+    min-height: 100vh;
+    background:
+      radial-gradient(900px 500px at 12% -10%, rgba(124, 92, 255, .20), transparent 60%),
+      radial-gradient(800px 480px at 95% 0%, rgba(56, 189, 248, .14), transparent 62%),
+      var(--bg);
+    background-attachment: fixed;
+    color: var(--text);
+    font: 13.5px/1.5 -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
   [hidden] { display: none !important; }
-  a { color: var(--accent); }
-  .wrap { max-width: 1100px; margin: 0 auto; padding: 20px 16px 60px; }
-  .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 16px; margin-bottom: 14px; }
-  h1 { font-size: 20px; margin: 0; }
-  h2 { font-size: 15px; margin: 0 0 12px; color: var(--muted); font-weight: 600; }
-  input, select, button, textarea { font: inherit; color: var(--text); }
-  input, select, textarea { background: #0d1117; border: 1px solid var(--border); border-radius: 6px; padding: 7px 10px; outline: none; }
-  input:focus, select:focus, textarea:focus { border-color: var(--accent); }
-  textarea { width: 100%; font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace; font-size: 12.5px; line-height: 1.45; resize: vertical; }
-  button { background: #21262d; border: 1px solid var(--border); border-radius: 6px; padding: 6px 12px; cursor: pointer; }
-  button:hover { border-color: var(--muted); }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-  button.danger { color: var(--red); }
-  button:disabled { opacity: .5; cursor: default; }
+  svg { width: 16px; height: 16px; flex-shrink: 0; }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  code { font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace; }
+  a { color: inherit; }
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-thumb { background: rgba(124, 142, 255, .22); border-radius: 8px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+
+  /* ===== 登录 ===== */
+  #loginView { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
+  .login-card {
+    width: 380px; max-width: 94vw; position: relative; overflow: hidden;
+    background: linear-gradient(180deg, rgba(20, 29, 54, .92), rgba(11, 17, 34, .94));
+    border: 1px solid var(--border); border-radius: 20px; padding: 28px 26px 22px;
+    box-shadow: 0 24px 70px rgba(0, 0, 0, .45);
+  }
+  .login-card::before {
+    content: ""; position: absolute; inset: 0 0 auto 0; height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(160, 180, 255, .5), transparent);
+  }
+  .login-logo {
+    width: 46px; height: 46px; border-radius: 14px; margin: 0 auto 14px;
+    background: linear-gradient(135deg, #7c5cff 0%, #38bdf8 100%);
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 8px 24px rgba(124, 92, 255, .45);
+  }
+  .login-logo svg { width: 23px; height: 23px; color: #fff; }
+  .login-card h1 {
+    margin: 0; text-align: center; font-size: 21px; font-weight: 800; letter-spacing: .5px;
+    background: linear-gradient(90deg, #fff 0%, #a9b8ff 70%, #7dd3fc 100%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .login-sub { text-align: center; color: var(--dim); font-size: 12px; margin: 6px 0 20px; }
+  .login-card input {
+    width: 100%; height: 40px; border-radius: 10px; border: 1px solid var(--border);
+    background: rgba(6, 10, 22, .65); padding: 0 12px; margin-bottom: 10px; outline: none; font-size: 13px;
+  }
+  .login-card input:focus { border-color: rgba(124, 92, 255, .62); }
+  .login-card button {
+    width: 100%; height: 40px; border-radius: 10px; border: 0; font-weight: 650; color: #fff;
+    background: linear-gradient(120deg, #7c5cff 0%, #5b7cff 50%, #38bdf8 100%);
+    box-shadow: 0 8px 22px rgba(124, 92, 255, .35); margin-top: 4px;
+  }
+  #loginErr { color: var(--red); min-height: 20px; margin-top: 10px; font-size: 12px; text-align: center; }
+
+  /* ===== 壳层：图标侧栏 ===== */
+  .app { display: flex; min-height: 100vh; max-width: 1600px; margin: 0 auto; }
+  .rail {
+    width: 84px; flex-shrink: 0; display: flex; flex-direction: column; align-items: center;
+    padding: 20px 10px 18px; gap: 8px;
+    border-right: 1px solid var(--border-soft); background: rgba(8, 12, 25, .72);
+  }
+  .rail-logo {
+    width: 40px; height: 40px; border-radius: 13px; margin-bottom: 18px;
+    background: linear-gradient(135deg, #7c5cff 0%, #38bdf8 100%);
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 8px 24px rgba(124, 92, 255, .45);
+  }
+  .rail-logo svg { width: 21px; height: 21px; color: #fff; }
+  .rail-item {
+    width: 64px; padding: 9px 0 7px; border-radius: 12px; display: flex; flex-direction: column;
+    align-items: center; gap: 4px; color: var(--dim); background: transparent;
+    border: 1px solid transparent; font-size: 10.5px; position: relative;
+  }
+  .rail-item:hover { color: var(--muted); background: rgba(124, 142, 255, .07); }
+  .rail-item.active {
+    color: #fff; background: linear-gradient(160deg, rgba(124, 92, 255, .34), rgba(56, 189, 248, .12));
+    border-color: rgba(124, 92, 255, .38); box-shadow: 0 6px 18px rgba(124, 92, 255, .22);
+  }
+  .rail-item.active svg { color: #c4b5fd; }
+  .rail-badge {
+    position: absolute; top: 6px; right: 8px; min-width: 15px; height: 15px; padding: 0 4px;
+    border-radius: 99px; background: rgba(124, 92, 255, .9); color: #fff; font-size: 9.5px;
+    display: flex; align-items: center; justify-content: center; font-weight: 700;
+  }
+  .rail-spacer { flex: 1; }
+  .rail-btn {
+    width: 42px; height: 42px; border-radius: 12px; border: 1px solid var(--border-soft);
+    background: rgba(15, 23, 43, .65); color: var(--muted);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .rail-btn:hover { color: #fff; border-color: var(--border); }
+
+  .main { flex: 1; min-width: 0; padding: 24px 30px 26px; }
+  .page-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; gap: 12px; }
+  .title-wrap { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .title-wrap h1 {
+    margin: 0; font-size: 23px; font-weight: 800; letter-spacing: .4px;
+    background: linear-gradient(90deg, #ffffff 0%, #a9b8ff 70%, #7dd3fc 100%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .node-pill {
+    display: inline-flex; align-items: center; gap: 7px; font-size: 11.5px; color: #b6c3e6;
+    background: rgba(15, 23, 43, .7); border: 1px solid var(--border);
+    border-radius: 999px; padding: 4px 11px; white-space: nowrap;
+  }
+  .pulse { width: 7px; height: 7px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 3px rgba(74, 222, 128, .16); flex-shrink: 0; }
+  .pulse.bad { background: var(--red); box-shadow: 0 0 0 3px rgba(251, 113, 133, .18); }
+  .page-sub { margin: 5px 0 0 1px; font-size: 12px; color: var(--muted); }
+  .head-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .search {
+    display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 13px; width: 210px;
+    border-radius: 11px; background: rgba(15, 23, 43, .72); border: 1px solid var(--border);
+  }
+  .search svg { width: 14px; height: 14px; color: var(--dim); }
+  .search input { border: 0; outline: 0; background: transparent; width: 100%; font-size: 12.5px; min-width: 0; }
+  .search input::placeholder { color: var(--dim); }
+  .btn {
+    height: 38px; padding: 0 15px; border-radius: 11px; font-size: 13px;
+    border: 1px solid var(--border); background: rgba(15, 23, 43, .72); color: var(--text);
+    display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+  }
+  .btn:hover { border-color: rgba(124, 142, 255, .32); }
+  .btn svg { width: 14px; height: 14px; }
+  .btn.grad {
+    border: 0; color: #fff; font-weight: 650;
+    background: linear-gradient(120deg, #7c5cff 0%, #5b7cff 50%, #38bdf8 100%);
+    box-shadow: 0 8px 22px rgba(124, 92, 255, .35);
+  }
+  .btn.sm { height: 30px; padding: 0 10px; font-size: 12px; border-radius: 8px; }
+  .btn.danger { color: var(--red); border-color: rgba(251, 113, 133, .28); background: rgba(251, 113, 133, .08); }
+  .btn:disabled { opacity: .55; cursor: default; }
+  .icon-btn:disabled { opacity: .5; cursor: default; }
+
+  /* ===== 通用面板 / 卡片 ===== */
+  .panel {
+    background: linear-gradient(180deg, rgba(19, 27, 51, .84), rgba(11, 17, 34, .84));
+    border: 1px solid var(--border); border-radius: 16px; padding: 16px 18px;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, .22);
+  }
+  .panel-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; gap: 10px; }
+  .panel-head h2 { margin: 0; font-size: 14px; font-weight: 700; display: flex; align-items: center; gap: 7px; }
+  .panel-head h2 svg { width: 14px; height: 14px; color: #93a4ff; }
+  .panel-head .more {
+    border: 0; background: transparent; font-size: 11.5px; color: #9db4ff;
+    display: inline-flex; align-items: center; gap: 4px; padding: 0;
+  }
+  .panel-head .more svg { width: 12px; height: 12px; }
+  .panel-head .more:hover { color: #c9d6ff; }
+  .seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 9px; background: rgba(12, 19, 36, .8); border: 1px solid var(--border-soft); flex-wrap: wrap; }
+  .seg button { border: 0; background: transparent; color: var(--muted); font-size: 12px; padding: 4px 10px; border-radius: 7px; }
+  .seg button:hover { color: #dbe4ff; }
+  .seg button.on { color: #fff; background: rgba(124, 92, 255, .32); }
+  .tag { font-size: 11px; padding: 2px 8px; border-radius: 6px; background: rgba(124, 142, 255, .09); border: 1px solid var(--border-soft); color: #aebbe0; white-space: nowrap; }
+  .tag.violet { color: #cfc2ff; background: rgba(124, 92, 255, .14); border-color: rgba(124, 92, 255, .24); }
+  .tag.amber { color: #fcd68a; background: rgba(251, 191, 36, .1); border-color: rgba(251, 191, 36, .2); }
+  .tag.green { color: #86efac; background: rgba(74, 222, 128, .1); border-color: rgba(74, 222, 128, .22); }
   .muted { color: var(--muted); }
-  .small { font-size: 12px; }
-  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  .grow { flex: 1; }
-  /* login */
-  #loginView { min-height: 80vh; display: flex; align-items: center; justify-content: center; }
-  #loginView .card { width: 340px; max-width: 92vw; }
-  #loginView h1 { text-align: center; margin-bottom: 18px; }
-  #loginView input { width: 100%; margin-bottom: 10px; }
-  #loginView button { width: 100%; padding: 9px; }
-  #loginErr { color: var(--red); min-height: 20px; margin-top: 8px; font-size: 13px; }
-  /* header */
-  .top { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
-  .top .spacer { flex: 1; }
-  .tabs { display: flex; gap: 4px; }
-  .tabs button { background: transparent; border-color: transparent; color: var(--muted); padding: 5px 10px; }
-  .tabs button.active { color: var(--text); background: #21262d; border-color: var(--border); }
-  .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; margin-right: 6px; vertical-align: 1px; }
-  .dot.ok { background: var(--green); box-shadow: 0 0 6px var(--green); }
-  .dot.bad { background: var(--red); }
-  /* form */
-  .addform { display: flex; gap: 8px; flex-wrap: wrap; }
-  .addform input, .addform select { min-width: 110px; }
-  /* table */
+  .dim { color: var(--dim); }
+  .small { font-size: 11.5px; }
+  .warn { color: var(--amber); }
+  .bad { color: var(--red); }
+  .empty-state { padding: 26px 14px; text-align: center; color: var(--dim); font-size: 12.5px; }
   .tablewrap { overflow-x: auto; }
-  table { width: 100%; border-collapse: collapse; white-space: nowrap; }
-  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
-  th { color: var(--muted); font-weight: 500; font-size: 13px; }
-  tr:last-child td { border-bottom: none; }
-  .badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; border: 1px solid; }
-  .badge.active { color: var(--green); border-color: rgba(63,185,80,.4); background: rgba(63,185,80,.1); }
-  .badge.disabled { color: var(--muted); border-color: var(--border); }
-  .badge.expired { color: var(--orange); border-color: rgba(210,153,34,.4); background: rgba(210,153,34,.1); }
-  .badge.quota { color: var(--red); border-color: rgba(248,81,73,.4); background: rgba(248,81,73,.1); }
-  code.sub { font-size: 12px; color: var(--muted); max-width: 210px; display: inline-block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
-  .actions { display: flex; gap: 6px; flex-wrap: wrap; }
-  .actions button { padding: 3px 8px; font-size: 12px; }
-  pre.logs { background: #0d1117; border: 1px solid var(--border); border-radius: 6px; padding: 10px; max-height: 240px; overflow: auto; font-size: 12px; color: var(--muted); white-space: pre-wrap; word-break: break-all; }
-  details summary { cursor: pointer; color: var(--muted); }
-  .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #21262d; border: 1px solid var(--border); border-radius: 8px; padding: 8px 16px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90vw; z-index: 20; }
-  .toast.show { opacity: 1; }
-  .toast.err { border-color: var(--red); color: #ffb3ad; }
-  /* modal */
-  .modal { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center; z-index: 10; padding: 16px; }
-  .modal-card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; width: 340px; max-width: 94vw; }
-  #qrBox { display: flex; justify-content: center; margin: 12px 0; }
-  #qrBox svg { width: 240px; height: 240px; border-radius: 8px; }
-  .modal-card a { margin-right: 12px; font-size: 12px; }
-  /* config editor */
+
+  /* ===== 首页概览 ===== */
+  .hero { display: grid; grid-template-columns: 1.05fr 1.15fr 1.15fr 1.1fr; gap: 14px; margin-bottom: 16px; }
+  .hero-card {
+    position: relative; border-radius: 16px; padding: 15px 16px 14px; overflow: hidden; min-height: 97px;
+    background: linear-gradient(180deg, rgba(20, 29, 54, .86), rgba(13, 20, 39, .82));
+    border: 1px solid var(--border); box-shadow: 0 10px 30px rgba(0, 0, 0, .25);
+  }
+  .hero-card::before {
+    content: ""; position: absolute; inset: 0 0 auto 0; height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(160, 180, 255, .38), transparent);
+  }
+  .hero-card .k { font-size: 11.5px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+  .hero-card .k svg { width: 13px; height: 13px; color: #93a4ff; }
+  .hero-card .v { font-size: 22px; font-weight: 800; margin-top: 5px; letter-spacing: .2px; }
+  .hero-card .v small { font-size: 12px; font-weight: 500; color: var(--muted); margin-left: 4px; }
+  .hero-card .s { font-size: 11.5px; color: var(--dim); margin-top: 4px; }
+  .hero-card .s .up, .chart-summary .item .v.up { color: #8ab8ff; }
+  .hero-card .s .down, .chart-summary .item .v.down { color: #7de8c3; }
+  .hero-chart { position: absolute; right: 12px; bottom: 10px; width: 96px; height: 40px; opacity: .92; }
+  .hero-ring { position: absolute; right: 14px; top: 13px; width: 36px; height: 36px; }
+  .home-grid { display: grid; grid-template-columns: 1.45fr 1fr; gap: 15px; margin-bottom: 15px; }
+  .area-chart { width: 100%; height: auto; display: block; }
+  .chart-legend { display: flex; align-items: center; gap: 14px; font-size: 11.5px; color: var(--muted); flex-wrap: wrap; }
+  .chart-legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; }
+  .chart-summary { display: flex; gap: 22px; margin-bottom: 10px; flex-wrap: wrap; align-items: flex-end; }
+  .chart-summary .item .k { font-size: 11px; color: var(--dim); }
+  .chart-summary .item .v { font-size: 17px; font-weight: 750; margin-top: 1px; }
+  .chart-summary .legend-right { margin-left: auto; padding-bottom: 3px; }
+  .node-info .info-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--border-soft); font-size: 12px; }
+  .node-info .info-row:first-of-type, .node-info .panel-head + .info-row { border-top: 0; padding-top: 2px; }
+  .node-info .info-row .k { color: var(--muted); flex-shrink: 0; }
+  .node-info .info-row .v { color: #dbe4ff; font-weight: 550; display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+  .node-info code { font-size: 11.5px; color: #c4d0ee; background: rgba(6, 10, 22, .65); border: 1px solid var(--border-soft); border-radius: 7px; padding: 3px 8px; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: middle; }
+  .inbound-chips { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .home-node-actions { display: flex; align-items: center; gap: 7px; }
+  .mini-table { width: 100%; border-collapse: collapse; }
+  .mini-table th { text-align: left; font-size: 11px; font-weight: 500; color: var(--dim); padding: 4px 10px 9px; border-bottom: 1px solid var(--border-soft); white-space: nowrap; }
+  .mini-table td { padding: 11px 10px; border-bottom: 1px solid var(--border-soft); vertical-align: middle; }
+  .mini-table tr:last-child td { border-bottom: 0; }
+  .who { display: flex; align-items: center; gap: 10px; }
+  .avatar { width: 34px; height: 34px; border-radius: 10px; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 800; font-size: 13px; flex-shrink: 0; }
+  .av-blue { background: linear-gradient(135deg, #4f8dff, #2b5bf0); box-shadow: 0 5px 14px rgba(47, 99, 235, .28); }
+  .av-teal { background: linear-gradient(135deg, #2dd4bf, #0d9488); box-shadow: 0 5px 14px rgba(13, 148, 136, .24); }
+  .av-violet { background: linear-gradient(135deg, #9b7bff, #6d4cff); box-shadow: 0 5px 14px rgba(124, 92, 255, .32); }
+  .who .nm { font-weight: 700; font-size: 13px; }
+  .who .sub { font-size: 11px; color: var(--dim); margin-top: 1px; }
+  .status { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; padding: 2px 8px; border-radius: 999px; white-space: nowrap; border: 1px solid; }
+  .status .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .status.ok { color: #86efac; background: rgba(74, 222, 128, .1); border-color: rgba(74, 222, 128, .22); }
+  .status.off { color: #9aa7c7; background: rgba(143, 155, 189, .08); border-color: rgba(143, 155, 189, .2); }
+  .status.warn { color: #fcd68a; background: rgba(251, 191, 36, .1); border-color: rgba(251, 191, 36, .22); }
+  .status.bad { color: #fda4af; background: rgba(251, 113, 133, .1); border-color: rgba(251, 113, 133, .25); }
+
+  /* ===== 客户端配置 ===== */
+  .settings-panel { margin-bottom: 14px; }
+  .settings-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  .set-field .lbl { display: flex; align-items: center; gap: 7px; font-size: 11.5px; color: var(--muted); margin-bottom: 6px; flex-wrap: wrap; }
+  .set-field .lbl .tag { font-size: 10px; }
+  .set-input { display: flex; align-items: center; gap: 8px; }
+  .set-input input {
+    flex: 1; min-width: 0; height: 36px; border-radius: 9px; border: 1px solid var(--border);
+    background: rgba(6, 10, 22, .65); padding: 0 11px; font-size: 12px; color: #dbe4ff; outline: none;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  }
+  .set-input input:focus { border-color: rgba(124, 92, 255, .55); }
+  .set-input .btn.sm { height: 36px; padding: 0 14px; border-radius: 9px; }
+  .set-hint { font-size: 11px; color: var(--dim); margin-top: 6px; line-height: 1.6; }
+  .toolbar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; gap: 10px; flex-wrap: wrap; }
+  .toolbar .info { font-size: 12px; color: var(--dim); }
+  .toolbar .info b { color: #dbe4ff; font-weight: 650; font-size: 13.5px; margin-right: 7px; }
+  .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 15px; margin-bottom: 15px; }
+  .client-card {
+    position: relative; border-radius: 17px; padding: 17px 17px 15px; min-width: 0; overflow: hidden;
+    background: linear-gradient(180deg, rgba(19, 27, 51, .9), rgba(11, 17, 34, .9));
+    border: 1px solid var(--border); box-shadow: 0 12px 34px rgba(0, 0, 0, .28);
+  }
+  .client-card.featured { border-color: rgba(124, 92, 255, .45); box-shadow: 0 12px 34px rgba(0, 0, 0, .28), 0 0 0 1px rgba(124, 92, 255, .12) inset; }
+  .cc-top { display: flex; align-items: center; gap: 11px; margin-bottom: 13px; }
+  .cc-top .avatar { width: 42px; height: 42px; border-radius: 13px; font-size: 16px; }
+  .cc-name { font-size: 15.5px; font-weight: 750; display: flex; align-items: center; gap: 7px; word-break: break-all; }
+  .cc-alias { font-size: 11.5px; color: #c7b8ff; margin-top: 2px; word-break: break-all; }
+  .cc-status { margin-left: auto; align-self: flex-start; }
+  .cc-tags { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 13px; }
+  .cc-meta { display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; color: var(--dim); margin-bottom: 5px; gap: 8px; }
+  .cc-meta b { color: #dbe4ff; font-weight: 650; font-size: 13px; }
+  .cc-meta b small { color: var(--dim); font-weight: 500; font-size: 11.5px; margin-left: 2px; }
+  .bar { height: 5px; border-radius: 99px; background: rgba(124, 142, 255, .12); overflow: hidden; margin-bottom: 13px; }
+  .bar i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, #7c5cff, #38bdf8); }
+  .bar.unlimited i { opacity: .28; }
+  .usage-line { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--muted); margin-top: -7px; margin-bottom: 13px; gap: 8px; }
+  .usage-line .up { color: #8ab8ff; }
+  .usage-line .down { color: #7de8c3; }
+  .kv-line { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--muted); padding: 8px 0; border-top: 1px solid var(--border-soft); gap: 8px; }
+  .kv-line b { color: #dbe4ff; font-weight: 550; display: inline-flex; align-items: center; gap: 5px; text-align: right; word-break: break-all; justify-content: flex-end; }
+  .kv-line svg { width: 13px; height: 13px; color: var(--dim); }
+  .link-btn { border: 0; background: transparent; color: #9db4ff; font-size: 11px; padding: 0 0 0 3px; }
+  .link-btn:hover { color: #c9d6ff; }
+  .sub-row { display: flex; align-items: center; gap: 6px; margin-top: 4px; min-width: 0; }
+  .sub-row code { flex: 1 1 0; width: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: #91a2c9; background: rgba(6, 10, 22, .7); border: 1px solid var(--border-soft); border-radius: 8px; padding: 6px 9px; }
+  .icon-btn { width: 29px; height: 29px; border-radius: 8px; border: 1px solid var(--border-soft); background: rgba(15, 23, 43, .75); color: var(--muted); display: flex; align-items: center; justify-content: center; flex-shrink: 0; padding: 0; }
+  .icon-btn:hover { color: #fff; border-color: var(--border); }
+  .icon-btn svg { width: 14px; height: 14px; }
+  .cc-foot { display: flex; align-items: center; gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border-soft); }
+  .switch { width: 35px; height: 20px; border-radius: 99px; border: 0; background: linear-gradient(90deg, #7c5cff, #38bdf8); position: relative; flex-shrink: 0; padding: 0; }
+  .switch::after { content: ""; position: absolute; top: 2.5px; right: 2.5px; width: 15px; height: 15px; border-radius: 50%; background: #fff; transition: right .15s; }
+  .switch.off { background: #26314f; }
+  .switch.off::after { right: auto; left: 2.5px; }
+  .cc-foot .label { font-size: 11.5px; color: var(--dim); margin-right: auto; }
+  .mini-act { height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--border); background: rgba(15, 23, 43, .7); color: #cfd8f5; font-size: 12px; display: inline-flex; align-items: center; gap: 5px; }
+  .mini-act svg { width: 13px; height: 13px; }
+  .mini-act:hover { border-color: rgba(124, 92, 255, .4); }
+  .mini-act.primary { border-color: rgba(124, 92, 255, .45); background: rgba(124, 92, 255, .18); color: #e2dcff; }
+
+  /* ===== 编辑/添加抽屉 ===== */
+  .drawer-wrap { position: fixed; inset: 0; z-index: 40; }
+  .drawer-wrap .scrim { position: absolute; inset: 0; background: rgba(3, 6, 15, .64); }
+  .drawer {
+    position: absolute; top: 0; right: 0; bottom: 0; width: 440px; max-width: 96vw;
+    background: linear-gradient(180deg, #101a32 0%, #0b1222 100%);
+    border-left: 1px solid rgba(124, 142, 255, .25); box-shadow: -24px 0 60px rgba(0, 0, 0, .5);
+    padding: 20px 22px 18px; display: flex; flex-direction: column;
+  }
+  .drawer-head { display: flex; align-items: center; gap: 11px; padding-bottom: 15px; border-bottom: 1px solid var(--border-soft); }
+  .drawer-head .avatar { width: 38px; height: 38px; border-radius: 11px; }
+  .drawer-head b { display: block; font-size: 15px; font-weight: 750; word-break: break-all; }
+  .drawer-head small { display: block; font-size: 11px; color: var(--dim); margin-top: 1px; }
+  .drawer-head .close { margin-left: auto; width: 30px; height: 30px; border-radius: 8px; border: 1px solid var(--border-soft); background: rgba(15, 23, 43, .6); color: var(--muted); display: flex; align-items: center; justify-content: center; padding: 0; flex-shrink: 0; }
+  .drawer-body { flex: 1; overflow-y: auto; padding: 15px 2px 8px; }
+  .form-row { margin-bottom: 13px; }
+  .form-row label { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 6px; }
+  .form-row label small { color: var(--dim); margin-left: 5px; font-size: 10.5px; }
+  .form-row input, .form-row select, .form-row textarea {
+    width: 100%; height: 37px; border-radius: 9px; border: 1px solid var(--border);
+    background: rgba(6, 10, 22, .65); padding: 0 11px; font-size: 12.5px; color: #e6ecff; outline: none;
+  }
+  .form-row textarea { height: auto; min-height: 56px; padding: 9px 11px; resize: vertical; line-height: 1.5; font-size: 12px; }
+  .form-row input:focus, .form-row select:focus, .form-row textarea:focus { border-color: rgba(124, 92, 255, .55); }
+  .form-row select { appearance: none; background-image: linear-gradient(45deg, transparent 50%, #8f9bbd 50%), linear-gradient(135deg, #8f9bbd 50%, transparent 50%); background-position: calc(100% - 16px) 15px, calc(100% - 11px) 15px; background-size: 5px 5px, 5px 5px; background-repeat: no-repeat; padding-right: 28px; }
+  .form-two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .form-hint { font-size: 11px; color: var(--dim); margin-top: 6px; line-height: 1.6; }
+  .form-err { color: var(--red); font-size: 12px; min-height: 18px; margin-top: 4px; }
+  .drawer-sub { font-size: 11px; color: var(--dim); letter-spacing: .4px; margin: 16px 0 10px; display: flex; align-items: center; gap: 8px; }
+  .drawer-sub::after { content: ""; flex: 1; height: 1px; background: var(--border-soft); }
+  .drawer-foot { padding-top: 14px; border-top: 1px solid var(--border-soft); display: flex; align-items: center; gap: 8px; }
+  .drawer-foot .btn { height: 36px; }
+  .drawer-foot .spacer { flex: 1; }
+
+  /* ===== 流量统计 ===== */
+  .stat-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 14px; }
+  .statcard {
+    background: linear-gradient(180deg, rgba(20, 29, 54, .82), rgba(13, 20, 39, .78));
+    border: 1px solid var(--border); border-radius: 13px; padding: 11px 14px;
+  }
+  .statcard .k { font-size: 11.5px; color: var(--dim); }
+  .statcard b { font-size: 19px; display: block; margin-top: 2px; font-weight: 780; }
+  .chartwrap { margin-top: 4px; overflow-x: auto; }
+  .chartwrap svg { width: 100%; height: auto; display: block; min-width: 560px; }
+  .select-sm {
+    height: 34px; border-radius: 9px; border: 1px solid var(--border); background: rgba(6, 10, 22, .65);
+    padding: 0 26px 0 10px; font-size: 12px; color: #dbe4ff; outline: none; appearance: none;
+    background-image: linear-gradient(45deg, transparent 50%, #8f9bbd 50%), linear-gradient(135deg, #8f9bbd 50%, transparent 50%);
+    background-position: calc(100% - 15px) 14px, calc(100% - 10px) 14px; background-size: 5px 5px, 5px 5px; background-repeat: no-repeat;
+  }
+
+  /* ===== 日志 ===== */
+  .toolbar-log { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  .toolbar-log .search { width: 240px; height: 36px; }
+  .toolbar-log .spacer { flex: 1; }
+  .log-layout { display: grid; grid-template-columns: 1fr 280px; gap: 15px; align-items: start; }
+  .terminal { border-radius: 16px; overflow: hidden; border: 1px solid rgba(124, 142, 255, .22); background: #060a15; box-shadow: 0 12px 34px rgba(0, 0, 0, .32); }
+  .term-head { display: flex; align-items: center; gap: 9px; padding: 11px 14px; background: rgba(15, 23, 43, .88); border-bottom: 1px solid var(--border-soft); }
+  .term-dots { display: flex; gap: 5px; margin-right: 4px; }
+  .term-dots i { width: 9px; height: 9px; border-radius: 50%; display: block; }
+  .term-dots i:nth-child(1) { background: #fb7185; }
+  .term-dots i:nth-child(2) { background: #fbbf24; }
+  .term-dots i:nth-child(3) { background: #4ade80; }
+  .term-head b { font-size: 12px; font-weight: 650; color: #cdd7f5; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .term-head .live { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 10.5px; color: #86efac; background: rgba(74, 222, 128, .1); border: 1px solid rgba(74, 222, 128, .22); padding: 2px 8px; border-radius: 999px; flex-shrink: 0; }
+  .term-body {
+    padding: 12px 0 10px; height: calc(100vh - 310px); min-height: 380px; max-height: 800px; overflow: auto;
+    font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+    font-size: 11.6px; line-height: 1.85; color: #8090b5;
+  }
+  .log-line { display: flex; align-items: flex-start; gap: 12px; padding: 1px 15px; white-space: nowrap; min-width: 0; }
+  .log-line:hover { background: rgba(124, 142, 255, .05); }
+  .log-line .ln { width: 24px; text-align: right; color: #303c60; flex-shrink: 0; user-select: none; }
+  .log-line .ts { color: #4f5d85; flex-shrink: 0; }
+  .log-line .lvl { width: 58px; flex-shrink: 0; }
+  .log-line .lvl.info { color: #6ee7b7; }
+  .log-line .lvl.warn { color: #fcd68a; }
+  .log-line .lvl.error { color: #fb7185; }
+  .log-line .msg { flex: 1; min-width: 0; white-space: pre-wrap; word-break: break-word; }
+  .log-line.warn .msg { color: #d9c49a; }
+  .log-line.error .msg { color: #f3b4bd; }
+  .log-line .msg .hl { color: #c4b5fd; }
+  .log-line .msg .host { color: #93c5fd; }
+  .log-line .msg .dim { color: #5b6a92; }
+  .log-empty { padding: 40px 16px; text-align: center; color: var(--dim); font-size: 12px; }
+  .log-foot { display: flex; align-items: center; gap: 14px; padding: 10px 15px; border-top: 1px solid var(--border-soft); background: rgba(15, 23, 43, .7); font-size: 11px; color: var(--dim); }
+  .log-foot .spacer { flex: 1; }
+  .log-foot label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; color: var(--muted); font-size: 11px; }
+  .log-foot input[type=checkbox] { accent-color: #7c5cff; margin: 0; }
+  .side-stack { display: flex; flex-direction: column; gap: 14px; }
+  .side-panel { padding: 14px 15px; }
+  .side-panel h3 { margin: 0 0 11px; font-size: 12.5px; font-weight: 700; }
+  .lvl-stat { display: flex; align-items: center; gap: 8px; font-size: 12px; padding: 5px 0; }
+  .lvl-stat .dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+  .lvl-stat .nm { color: var(--muted); }
+  .lvl-stat b { margin-left: auto; font-weight: 700; color: #dbe4ff; }
+  .lvl-stat .bar-mini { width: 54px; height: 4px; border-radius: 99px; background: rgba(124, 142, 255, .12); overflow: hidden; }
+  .lvl-stat .bar-mini i { display: block; height: 100%; border-radius: 99px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip-btn { border: 1px solid var(--border-soft); background: rgba(15, 23, 43, .65); color: #aebbe0; border-radius: 7px; padding: 4px 9px; font-size: 11px; }
+  .chip-btn.on { color: #fff; background: rgba(124, 92, 255, .28); border-color: rgba(124, 92, 255, .4); }
+  .note-list { margin: 0; padding: 0; list-style: none; }
+  .note-list li { position: relative; padding-left: 12px; font-size: 11.5px; color: var(--dim); line-height: 1.8; }
+  .note-list li::before { content: ""; position: absolute; left: 0; top: 9px; width: 4px; height: 4px; border-radius: 50%; background: #6d7cff; }
+  .side-info-row { display: flex; justify-content: space-between; gap: 10px; font-size: 11.5px; padding: 7px 0; border-top: 1px solid var(--border-soft); }
+  .side-info-row:first-of-type { border-top: 0; padding-top: 2px; }
+  .side-info-row .k { color: var(--muted); }
+  .side-info-row .v { color: #dbe4ff; text-align: right; }
+
+  /* ===== Xray 配置 ===== */
+  .cfg-desc { font-size: 12px; color: var(--muted); margin-bottom: 10px; line-height: 1.75; }
+  .cfg-desc code, .set-hint code { font-size: 11.5px; color: #c4d0ee; background: rgba(6, 10, 22, .65); border: 1px solid var(--border-soft); border-radius: 6px; padding: 1px 6px; }
+  .cfg-textarea {
+    width: 100%; min-height: 360px; background: rgba(6, 10, 22, .7); border: 1px solid var(--border);
+    border-radius: 12px; padding: 12px 13px; outline: none; resize: vertical;
+    font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+    font-size: 12px; line-height: 1.6; color: #cfd8f5; tab-size: 2;
+  }
+  .cfg-textarea:focus { border-color: rgba(124, 92, 255, .55); }
   .cfgmsg { margin-top: 8px; font-size: 12px; color: var(--muted); min-height: 18px; }
   .cfgmsg.err { color: var(--red); }
   .cfgmsg.ok { color: var(--green); }
-  /* traffic stats */
-  .rangebtns { display: inline-flex; gap: 4px; flex-wrap: wrap; }
-  .rangebtns button { padding: 4px 10px; font-size: 13px; }
-  .rangebtns button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
-  .statcards { margin-top: 12px; }
-  .statcard { flex: 1; min-width: 130px; background: #0d1117; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
-  .statcard b { font-size: 18px; display: block; margin-top: 2px; }
-  .chartwrap { margin-top: 12px; overflow-x: auto; }
-  .chartwrap svg { width: 100%; height: auto; display: block; min-width: 560px; }
-  .legend { display: inline-flex; gap: 14px; align-items: center; }
-  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
-  /* left/right layout */
-  .layout { display: flex; min-height: 100vh; align-items: stretch; max-width: 1440px; margin: 0 auto; }
-  .sidebar { width: 210px; flex-shrink: 0; background: var(--card); border-right: 1px solid var(--border); padding: 18px 14px; display: flex; flex-direction: column; gap: 20px; position: sticky; top: 0; height: 100vh; overflow-y: auto; }
-  .brand h1 { font-size: 18px; line-height: 1.3; }
-  .brand #verText { display: block; margin-top: 4px; word-break: break-word; }
-  .nav { display: flex; flex-direction: column; gap: 4px; }
-  .nav button { text-align: left; background: transparent; border-color: transparent; color: var(--muted); padding: 9px 11px; border-radius: 6px; width: 100%; }
-  .nav button:hover { color: var(--text); background: #1c222b; }
-  .nav button.active { color: var(--text); background: #21262d; border-color: var(--border); }
-  .sidebar-foot { margin-top: auto; display: flex; flex-direction: column; gap: 6px; }
-  .sidebar-foot button { width: 100%; }
-  .main { flex: 1; min-width: 0; padding: 20px 22px 60px; display: flex; flex-direction: column; align-items: center; }
-  .main > * { width: 100%; max-width: 1100px; }
-  .statusbar { margin-bottom: 14px; }
-  /* change password modal */
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .grow { flex: 1; }
+
+  /* ===== 弹窗 ===== */
+  .modal { position: fixed; inset: 0; background: rgba(3, 6, 15, .68); display: flex; align-items: center; justify-content: center; z-index: 60; padding: 16px; }
+  .modal-card {
+    background: linear-gradient(180deg, #101a32 0%, #0b1222 100%);
+    border: 1px solid rgba(124, 142, 255, .25); border-radius: 18px; padding: 18px 20px;
+    width: 420px; max-width: 94vw; box-shadow: 0 24px 70px rgba(0, 0, 0, .55);
+  }
+  .modal-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; font-size: 15px; font-weight: 700; }
+  .modal-close { width: 30px; height: 30px; border-radius: 8px; border: 1px solid var(--border-soft); background: rgba(15, 23, 43, .6); color: var(--muted); display: flex; align-items: center; justify-content: center; padding: 0; font-size: 12px; }
+  .modal-close:hover { color: #fff; }
+  #qrBox { display: flex; justify-content: center; margin: 8px auto 12px; background: #fff; border-radius: 12px; padding: 12px; width: max-content; max-width: 100%; }
+  #qrBox svg { width: 220px; height: 220px; display: block; }
+  .qr-url { font-size: 11.5px; color: var(--muted); word-break: break-all; background: rgba(6, 10, 22, .65); border: 1px solid var(--border-soft); border-radius: 9px; padding: 8px 10px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; line-height: 1.55; }
+  .qr-links { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+  .qr-links a { font-size: 11.5px; color: #cfd8ff; text-decoration: none; border: 1px solid var(--border); background: rgba(15, 23, 43, .7); padding: 5px 10px; border-radius: 8px; }
+  .qr-links a:hover { border-color: rgba(124, 92, 255, .45); color: #fff; }
   .formfield { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; }
-  .formfield label { font-size: 12px; color: var(--muted); }
-  .formfield input { width: 100%; }
+  .formfield label { font-size: 11.5px; color: var(--muted); }
+  .formfield input { width: 100%; height: 38px; border-radius: 9px; border: 1px solid var(--border); background: rgba(6, 10, 22, .65); padding: 0 11px; outline: none; font-size: 13px; }
+  .formfield input:focus { border-color: rgba(124, 92, 255, .55); }
   .pwd-err { color: var(--red); font-size: 12px; min-height: 18px; margin-top: 2px; }
   .pwd-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
-  @media (max-width: 760px) {
-    .layout { flex-direction: column; }
-    .sidebar { width: auto; height: auto; position: static; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px; border-right: none; border-bottom: 1px solid var(--border); }
-    .nav { flex-direction: row; }
-    .nav button { width: auto; padding: 6px 10px; }
-    .sidebar-foot { margin-top: 0; flex-direction: row; margin-left: auto; }
-    .sidebar-foot button { width: auto; }
-    .main { padding: 14px 12px 50px; }
+  .pwd-actions .btn { height: 36px; }
+  .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #172243; border: 1px solid rgba(124, 142, 255, .35); border-radius: 10px; padding: 9px 16px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90vw; z-index: 80; box-shadow: 0 10px 30px rgba(0, 0, 0, .4); font-size: 13px; }
+  .toast.show { opacity: 1; }
+  .toast.err { border-color: rgba(251, 113, 133, .5); color: #ffb3ad; }
+
+  @media (max-width: 1180px) {
+    .hero { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .log-layout { grid-template-columns: 1fr; }
+    .side-stack { display: grid; grid-template-columns: repeat(3, 1fr); }
+  }
+  @media (max-width: 900px) {
+    .app { flex-direction: column; }
+    .rail {
+      width: auto; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px;
+      padding: 10px 12px; border-right: 0; border-bottom: 1px solid var(--border-soft);
+      position: sticky; top: 0; z-index: 30; background: rgba(8, 12, 25, .94); backdrop-filter: blur(8px);
+    }
+    .rail-logo { width: 34px; height: 34px; border-radius: 10px; margin-bottom: 0; }
+    .rail-item { flex-direction: row; width: auto; padding: 8px 10px; font-size: 12px; gap: 5px; }
+    .rail-spacer { display: none; }
+    .rail-btn { width: 34px; height: 34px; }
+    .rail-badge { top: 1px; right: 2px; }
+    .main { padding: 18px 16px 40px; }
+    .home-grid { grid-template-columns: 1fr; }
+    .settings-grid { grid-template-columns: 1fr; }
+    .page-head { align-items: flex-start; flex-wrap: wrap; }
+    .side-stack { grid-template-columns: 1fr; }
+    .search { width: 180px; }
+  }
+  @media (max-width: 640px) {
+    .hero { grid-template-columns: 1fr; }
+    .grid { grid-template-columns: minmax(0, 1fr); }
+    .search { width: 100%; }
+    .head-actions { width: 100%; }
+    .toolbar-log .search { width: 100%; }
+    .form-two { grid-template-columns: 1fr; }
+    .drawer { width: 100%; padding: 16px; }
+    .stat-grid { grid-template-columns: 1fr; }
+    .title-wrap h1 { font-size: 20px; }
   }
 </style>
 </head>
 <body>
 
+<!-- ===== 登录 ===== -->
 <div id="loginView" hidden>
-  <form class="card" id="loginForm">
-    <h1>Xray Lite Panel</h1>
+  <form class="login-card" id="loginForm">
+    <div class="login-logo">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4l7 8-7 8"/><path d="M13 4l7 8-7 8"/></svg>
+    </div>
+    <h1>节点控制台</h1>
+    <div class="login-sub">Xray Lite Panel · 管理登录</div>
     <input id="loginUser" placeholder="用户名" autocomplete="username" required>
     <input id="loginPass" type="password" placeholder="密码" autocomplete="current-password" required>
-    <button class="primary" type="submit">登录</button>
+    <button type="submit">登录</button>
     <div id="loginErr"></div>
   </form>
 </div>
 
-<div id="appView" class="layout" hidden>
-  <aside class="sidebar">
-    <div class="brand">
-      <h1>Xray Lite Panel</h1>
-      <span class="muted small" id="verText"></span>
+<!-- ===== 主应用 ===== -->
+<div id="appView" class="app" hidden>
+  <aside class="rail" aria-label="主导航">
+    <div class="rail-logo">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4l7 8-7 8"/><path d="M13 4l7 8-7 8"/></svg>
     </div>
-    <nav class="nav">
-      <button id="tabClients" class="active">客户端</button>
-      <button id="tabTraffic">流量统计</button>
-      <button id="tabConfig">Xray 配置</button>
-    </nav>
-    <div class="sidebar-foot">
-      <button id="btnPwd">修改密码</button>
-      <button id="btnLogout">退出</button>
-    </div>
+    <button class="rail-item active" data-view="home" title="首页概览">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/></svg>
+      <span>首页</span>
+    </button>
+    <button class="rail-item" data-view="clients" title="客户端配置">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+      <span>客户端</span><span class="rail-badge" id="railClientBadge" hidden>0</span>
+    </button>
+    <button class="rail-item" data-view="traffic" title="流量统计">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15l4-5 3 3 5-7"/></svg>
+      <span>流量</span>
+    </button>
+    <button class="rail-item" data-view="logs" title="Xray 日志">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+      <span>日志</span>
+    </button>
+    <button class="rail-item" data-view="config" title="Xray 配置">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7"/><path d="M4 10V3"/><path d="M12 21v-9"/><path d="M12 8V3"/><path d="M20 21v-5"/><path d="M20 12V3"/><path d="M1 14h6"/><path d="M9 8h6"/><path d="M17 16h6"/></svg>
+      <span>配置</span>
+    </button>
+    <div class="rail-spacer"></div>
+    <button class="rail-btn" id="btnPwd" title="修改密码" aria-label="修改密码">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
+    </button>
+    <button class="rail-btn" id="btnLogout" title="退出登录" aria-label="退出登录">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+    </button>
   </aside>
 
   <main class="main">
-    <div class="card row statusbar">
-      <span id="xrayDot" class="dot bad"></span>
-      <b id="xrayState">加载中…</b>
-      <span class="muted" id="xrayMeta"></span>
-      <span class="spacer grow"></span>
-      <button id="btnRestart">重启 Xray</button>
-    </div>
-
-  <!-- ========== 客户端视图 ========== -->
-  <div id="clientsView">
-    <div class="card">
-      <h2>订阅地址前缀</h2>
-      <div class="row">
-        <input id="subBaseInput" class="grow" placeholder="例如 https://xrsub.oc.862863.xyz:8443（留空 = 默认 http://公网IP:2096）">
-        <button id="btnSaveSubBase" class="primary">保存</button>
-      </div>
-      <div class="muted small" style="margin-top:6px">
-        只填 <code>http(s)://host[:port]</code>，不要带 <code>/sub/</code>；实际订阅链接 = 前缀 + <code id="subPathTip">/sub/</code> + 客户端 token。保存后所有客户端的订阅链接立即更新。
-        <div id="subBaseEffective" style="margin-top:4px"></div>
-      </div>
-      <h2 style="margin-top:16px">线路地址（节点地址）</h2>
-      <div class="row">
-        <input id="nodeHostInput" class="grow" placeholder="例如 oc.862863.xyz（留空 = 使用公网 IP）">
-        <button id="btnSaveNodeHost" class="primary">保存</button>
-      </div>
-      <div class="muted small" style="margin-top:6px">
-        只影响订阅 / 分享链接里节点（线路）的服务器地址，填纯域名或 IP，不要带 <code>http://</code>、端口和路径。
-        <div id="nodeHostEffective" style="margin-top:4px"></div>
-      </div>
-    </div>
-
-    <div class="card">
-      <h2>添加客户端</h2>
-      <form class="addform" id="addForm">
-        <input id="fName" placeholder="名称（英文/数字）" maxlength="32" required>
-        <input id="fAlias" placeholder="线路别名（可选，默认=名称）" maxlength="40">
-        <input id="fGroup" placeholder="分组名（可选，默认=名称）" maxlength="40">
-        <select id="fInbound"></select>
-        <input id="fDays" type="number" min="0" step="1" placeholder="有效期天数（0=永久）">
-        <input id="fQuota" type="number" min="0" step="0.1" placeholder="流量上限 GB（0=不限）">
-        <button class="primary" type="submit">添加</button>
-      </form>
-    </div>
-
-    <div class="card">
-      <h2>客户端</h2>
-      <div class="tablewrap">
-        <table>
-          <thead>
-            <tr><th>名称</th><th>入站</th><th>状态</th><th>到期</th><th>流量（上行 / 下行）</th><th>订阅链接</th><th>操作</th></tr>
-          </thead>
-          <tbody id="tbody"></tbody>
-        </table>
-      </div>
-      <div id="emptyTip" class="muted" style="padding:12px 0" hidden>还没有客户端，先在上面添加一个吧。</div>
-    </div>
-
-    <div class="card">
-      <details>
-        <summary>Xray 日志（最近 200 行）</summary>
-        <pre class="logs" id="logsBox">暂无日志</pre>
-      </details>
-    </div>
-  </div>
-
-  <!-- ========== 流量统计视图 ========== -->
-  <div id="trafficView" hidden>
-    <div class="card">
-      <h2>流量统计</h2>
-      <div class="row">
-        <div class="rangebtns" id="trafficRanges">
-          <button data-range="1d" class="active">1 天</button>
-          <button data-range="3d">3 天</button>
-          <button data-range="7d">7 天</button>
-          <button data-range="30d">30 天</button>
-          <button data-range="month">本月</button>
-          <button data-range="months">按月</button>
+    <!-- ===== 首页 ===== -->
+    <div id="view-home" class="page-view">
+      <header class="page-head">
+        <div>
+          <div class="title-wrap">
+            <h1>节点控制台</h1>
+            <span class="node-pill"><span class="pulse" id="homePulse"></span><span id="homePillText">加载中…</span></span>
+          </div>
+          <p class="page-sub" id="homeSub">—</p>
         </div>
-        <span class="spacer grow"></span>
-        <select id="trafficClient"></select>
-        <button id="btnTrafficRefresh">刷新</button>
-      </div>
-      <div class="row statcards">
-        <div class="statcard"><span class="muted small">上行</span><b id="trUp">-</b></div>
-        <div class="statcard"><span class="muted small">下行</span><b id="trDown">-</b></div>
-        <div class="statcard"><span class="muted small">合计</span><b id="trTotal">-</b></div>
-      </div>
-      <div class="row" style="margin-top:12px">
-        <span class="legend"><span><i style="background:#2f81f7"></i>上行</span><span><i style="background:#d29922"></i>下行</span></span>
-        <span class="muted small" id="trafficHint"></span>
-      </div>
-      <div class="chartwrap" id="trafficChart"></div>
-      <div class="muted small" style="margin-top:6px">流量历史从本版本部署后开始累计，每 20 秒采样一次；鼠标悬停柱条可看具体时段数值。</div>
+        <div class="head-actions">
+          <button class="btn" id="btnHomeRefresh">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+            刷新
+          </button>
+          <button class="btn grad" id="btnHomeManage">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/></svg>
+            管理客户端
+          </button>
+        </div>
+      </header>
+
+      <section class="hero">
+        <div class="hero-card" id="heroClients"></div>
+        <div class="hero-card" id="heroToday"></div>
+        <div class="hero-card" id="heroMonth"></div>
+        <div class="hero-card" id="heroNode"></div>
+      </section>
+
+      <section class="home-grid">
+        <div class="panel">
+          <div class="panel-head">
+            <h2>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 3v18h18"/><path d="M7 15l4-5 3 3 5-7"/></svg>
+              流量趋势
+            </h2>
+            <div class="seg" id="homeRanges">
+              <button data-hrange="7d" class="on">7 天</button>
+              <button data-hrange="30d">30 天</button>
+              <button data-hrange="month">本月</button>
+              <button data-hrange="months">按月</button>
+            </div>
+          </div>
+          <div class="chart-summary" id="homeChartSummary"></div>
+          <div id="homeChartBox"></div>
+        </div>
+        <div class="panel node-info" id="homeNodePanel"></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <h2>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            客户端概览
+          </h2>
+          <button class="more" id="homeGoClients">前往客户端配置
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+          </button>
+        </div>
+        <div class="tablewrap">
+          <table class="mini-table">
+            <thead>
+              <tr><th style="width:28%">客户端</th><th style="width:22%">入站</th><th style="width:10%">状态</th><th style="width:16%">到期</th><th>流量（↑ 上行 / ↓ 下行）</th></tr>
+            </thead>
+            <tbody id="homeClientRows"></tbody>
+          </table>
+        </div>
+      </section>
     </div>
 
-    <div class="card" id="trafficClientsCard">
-      <h2>各客户端（当前范围）</h2>
-      <div class="tablewrap">
-        <table>
-          <thead><tr><th>客户端</th><th>上行</th><th>下行</th><th>合计</th><th>本月累计</th></tr></thead>
-          <tbody id="trafficClientsBody"></tbody>
-        </table>
+    <!-- ===== 客户端配置 ===== -->
+    <div id="view-clients" class="page-view" hidden>
+      <header class="page-head">
+        <div>
+          <div class="title-wrap">
+            <h1>客户端配置</h1>
+            <span class="node-pill"><span class="pulse"></span><span id="clientsPill">加载中…</span></span>
+          </div>
+          <p class="page-sub">配置线路别名、订阅分组、到期时间、流量配额与订阅链接</p>
+        </div>
+        <div class="head-actions">
+          <div class="search">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input id="clientSearchInput" placeholder="搜索客户端 / 别名 / 分组">
+          </div>
+          <button class="btn grad" id="btnAddClient">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            添加客户端
+          </button>
+        </div>
+      </header>
+
+      <section class="panel settings-panel">
+        <div class="panel-head">
+          <h2>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            订阅与线路设置
+          </h2>
+          <span class="small dim">对全部客户端立即生效</span>
+        </div>
+        <div class="settings-grid">
+          <div class="set-field">
+            <div class="lbl">订阅地址前缀 <span class="tag">订阅前缀</span></div>
+            <div class="set-input">
+              <input id="subBaseInput" placeholder="例如 https://xrsub.oc.862863.xyz:8443（留空 = 默认 http://公网IP:2096）" spellcheck="false">
+              <button class="btn sm grad" id="btnSaveSubBase">保存</button>
+            </div>
+            <div class="set-hint">实际订阅链接 = 前缀 + <code id="subPathTip">/sub/</code> + 客户端 token，保存后所有客户端立即更新。
+              <div id="subBaseEffective" style="margin-top:3px;color:#9db4ff"></div>
+            </div>
+          </div>
+          <div class="set-field">
+            <div class="lbl">线路地址（节点域名） <span class="tag green" id="nodeHostTag">已设置域名</span></div>
+            <div class="set-input">
+              <input id="nodeHostInput" placeholder="例如 oc.862863.xyz（留空 = 使用公网 IP）" spellcheck="false">
+              <button class="btn sm grad" id="btnSaveNodeHost">保存</button>
+            </div>
+            <div class="set-hint">只填纯域名或 IP，不带 http://、端口和路径；留空则回退公网 IP。
+              <div id="nodeHostEffective" style="margin-top:3px;color:#9db4ff"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <div class="toolbar">
+        <div class="info" id="clientsSummary"></div>
+        <div class="seg" id="clientFilters"></div>
+      </div>
+      <section class="grid" id="clientGrid"></section>
+      <div id="emptyTip" class="panel empty-state" hidden>还没有客户端，点击右上角「添加客户端」创建一个。</div>
+    </div>
+
+    <!-- ===== 流量统计 ===== -->
+    <div id="view-traffic" class="page-view" hidden>
+      <header class="page-head">
+        <div>
+          <div class="title-wrap">
+            <h1>流量统计</h1>
+            <span class="node-pill"><span class="pulse"></span>按小时 / 日 / 月聚合</span>
+          </div>
+          <p class="page-sub">每 20 秒采样一次，历史数据保存在面板数据目录</p>
+        </div>
+        <div class="head-actions">
+          <button class="btn" id="btnTrafficRefresh">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+            刷新
+          </button>
+        </div>
+      </header>
+
+      <section class="panel" style="margin-bottom:15px">
+        <div class="panel-head" style="flex-wrap:wrap">
+          <h2>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 3v18h18"/><path d="M7 15l4-5 3 3 5-7"/></svg>
+            流量趋势
+          </h2>
+          <div class="head-actions" style="gap:8px">
+            <div class="seg" id="trafficRanges">
+              <button data-range="1d" class="on">1 天</button>
+              <button data-range="3d">3 天</button>
+              <button data-range="7d">7 天</button>
+              <button data-range="30d">30 天</button>
+              <button data-range="month">本月</button>
+              <button data-range="months">按月</button>
+            </div>
+            <select id="trafficClient" class="select-sm"></select>
+          </div>
+        </div>
+        <div class="stat-grid">
+          <div class="statcard"><span class="k">上行</span><b id="trUp">-</b></div>
+          <div class="statcard"><span class="k">下行</span><b id="trDown">-</b></div>
+          <div class="statcard"><span class="k">合计</span><b id="trTotal">-</b></div>
+        </div>
+        <div class="chart-legend" style="margin-bottom:10px">
+          <span><i style="background:#7c5cff"></i>上行</span>
+          <span><i style="background:#38bdf8"></i>下行</span>
+          <span class="dim" id="trafficHint"></span>
+        </div>
+        <div class="chartwrap" id="trafficChart"></div>
+        <div class="set-hint" style="margin-top:8px">流量历史从本版本部署后开始累计；鼠标悬停柱条可看具体时段数值。</div>
+      </section>
+
+      <section class="panel" style="margin-bottom:15px" id="trafficClientsCard">
+        <div class="panel-head"><h2>各客户端（当前范围）</h2></div>
+        <div class="tablewrap">
+          <table class="mini-table">
+            <thead><tr><th>客户端</th><th>上行</th><th>下行</th><th>合计</th><th>本月累计</th></tr></thead>
+            <tbody id="trafficClientsBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head"><h2>每月统计（近 12 个月）</h2></div>
+        <div class="tablewrap">
+          <table class="mini-table">
+            <thead><tr><th>月份</th><th>上行</th><th>下行</th><th>合计</th></tr></thead>
+            <tbody id="trafficMonthlyBody"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <!-- ===== 日志 ===== -->
+    <div id="view-logs" class="page-view" hidden>
+      <header class="page-head">
+        <div>
+          <div class="title-wrap">
+            <h1>Xray 日志</h1>
+            <span class="node-pill"><span class="pulse" id="logHeaderPulse"></span>实时跟随中 · 15 秒刷新</span>
+          </div>
+          <p class="page-sub">最近 200 行 · 读取 Xray 进程内存缓冲，不额外写文件、不增加后台请求</p>
+        </div>
+        <div class="head-actions">
+          <button class="btn" id="btnLogsCopy">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            复制全部
+          </button>
+          <button class="btn" id="btnLogsDownload">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            下载日志
+          </button>
+        </div>
+      </header>
+
+      <div class="toolbar-log">
+        <div class="search">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input id="logSearchInput" placeholder="搜索关键字，例如 dan / warning / 443">
+        </div>
+        <div class="seg" id="logLvlSeg">
+          <button data-lvl="all" class="on">全部 <span id="logCntAll">0</span></button>
+          <button data-lvl="info">Info <span id="logCntInfo">0</span></button>
+          <button data-lvl="warn">警告 <span id="logCntWarn">0</span></button>
+          <button data-lvl="error">错误 <span id="logCntError">0</span></button>
+        </div>
+        <div class="spacer"></div>
+        <button class="btn sm" style="height:36px;padding:0 12px" id="btnLogsRefresh">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+          刷新
+        </button>
+      </div>
+
+      <div class="log-layout">
+        <section class="terminal">
+          <div class="term-head">
+            <div class="term-dots"><i></i><i></i><i></i></div>
+            <b>xray run -c /etc/xray/config.json</b>
+            <span class="live" id="logLivePill"><span class="pulse" style="width:6px;height:6px;box-shadow:none"></span>实时</span>
+          </div>
+          <div class="term-body" id="logTermBody"></div>
+          <div class="log-foot">
+            <span id="logFootInfo">显示 0 / 0 行</span>
+            <span class="spacer"></span>
+            <label><input type="checkbox" id="logAutoScroll" checked> 自动滚动到底部</label>
+          </div>
+        </section>
+
+        <aside class="side-stack">
+          <div class="panel side-panel">
+            <h3>日志概览</h3>
+            <div id="logStats"></div>
+          </div>
+          <div class="panel side-panel">
+            <h3>快速筛选</h3>
+            <div class="chips" id="logQuickChips"></div>
+            <h3 style="margin-top:14px">级别说明</h3>
+            <ul class="note-list">
+              <li><span style="color:#6ee7b7">Info</span>：连接建立、订阅访问、DNS 请求等正常记录</li>
+              <li><span style="color:#fcd68a">警告</span>：配置弃用提示、非致命异常</li>
+              <li><span style="color:#fb7185">错误</span>：配置校验失败、Xray 启动/重载异常</li>
+            </ul>
+          </div>
+          <div class="panel side-panel">
+            <h3>日志来源</h3>
+            <div class="side-info-row"><span class="k">来源</span><span class="v">Xray stdout / stderr</span></div>
+            <div class="side-info-row"><span class="k">缓冲行数</span><span class="v">最近 200 行</span></div>
+            <div class="side-info-row"><span class="k">刷新方式</span><span class="v">复用面板轮询</span></div>
+          </div>
+        </aside>
       </div>
     </div>
 
-    <div class="card">
-      <h2>每月统计（近 12 个月）</h2>
-      <div class="tablewrap">
-        <table>
-          <thead><tr><th>月份</th><th>上行</th><th>下行</th><th>合计</th></tr></thead>
-          <tbody id="trafficMonthlyBody"></tbody>
-        </table>
-      </div>
-    </div>
-  </div>
+    <!-- ===== Xray 配置 ===== -->
+    <div id="view-config" class="page-view" hidden>
+      <header class="page-head">
+        <div>
+          <div class="title-wrap">
+            <h1>Xray 配置</h1>
+            <span class="node-pill"><span class="pulse"></span>保存自动校验 · 失败回滚</span>
+          </div>
+          <p class="page-sub">直接编辑面板生成的 Xray 配置片段，保存前自动运行 xray -test</p>
+        </div>
+      </header>
 
-  <!-- ========== Xray 配置视图 ========== -->
-  <div id="configView" hidden>
-    <div class="card">
-      <h2>全局配置（log / dns / routing / outbounds）</h2>
-      <div class="muted small" style="margin-bottom:8px">
-        直接编辑面板生成配置里的这四个顶层段（JSON 对象）。保存时会先跑 <code>xray -test</code>，校验失败自动回滚。
-        <code>api</code>、<code>stats</code>、<code>policy</code>、<code>inbounds</code> 由面板管理，不在此处修改；<code>routing.rules</code> 里如果漏了 <code>api</code> 规则，面板会自动补在第一条。
-      </div>
-      <textarea id="globalConfigText" rows="22" spellcheck="false"></textarea>
-      <div class="row" style="margin-top:10px">
-        <button id="btnSaveGlobal" class="primary">保存并应用</button>
-        <button id="btnReloadGlobal">重新读取</button>
-        <button id="btnResetGlobal">恢复默认</button>
-        <span class="cfgmsg grow" id="globalConfigMsg"></span>
-      </div>
-    </div>
+      <section class="panel" style="margin-bottom:15px">
+        <div class="panel-head">
+          <h2>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7"/><path d="M4 10V3"/><path d="M12 21v-9"/><path d="M12 8V3"/><path d="M20 21v-5"/><path d="M20 12V3"/><path d="M1 14h6"/><path d="M9 8h6"/><path d="M17 16h6"/></svg>
+            全局配置（log / dns / routing / outbounds）
+          </h2>
+        </div>
+        <div class="cfg-desc">
+          直接编辑面板生成配置里的这四个顶层段（JSON 对象）。保存时会先跑 <code>xray -test</code>，校验失败自动回滚。
+          <code>api</code>、<code>stats</code>、<code>policy</code>、<code>inbounds</code> 由面板管理，不在此处修改；<code>routing.rules</code> 里如果漏了 <code>api</code> 规则，面板会自动补在第一条。
+        </div>
+        <textarea id="globalConfigText" class="cfg-textarea" rows="22" spellcheck="false"></textarea>
+        <div class="row" style="margin-top:12px">
+          <button class="btn grad" id="btnSaveGlobal">保存并应用</button>
+          <button class="btn" id="btnReloadGlobal">重新读取</button>
+          <button class="btn" id="btnResetGlobal">恢复默认</button>
+          <span class="cfgmsg grow" id="globalConfigMsg"></span>
+        </div>
+      </section>
 
-    <div class="card">
-      <h2>入站配置（Reality 参数 / sockopt / 端口 / 分享参数）</h2>
-      <div class="muted small" style="margin-bottom:8px">
-        这是面板的入站定义 JSON 数组（包含 <code>stream_settings</code> 里的 Reality 私钥、<code>sniffing</code>、以及生成订阅链接用的 <code>share</code>：<code>sni</code> / <code>public_key</code> / <code>short_id</code> / <code>flow</code> 等）。
-        注意 <b>privateKey 与 share.public_key / short_id 要对应</b>；改完保存会自动校验并重启 Xray，失败会回滚。客户端 <code>clients</code> 由面板自动注入，不用写在这里。
-      </div>
-      <textarea id="inboundsText" rows="22" spellcheck="false"></textarea>
-      <div class="row" style="margin-top:10px">
-        <button id="btnSaveInbounds" class="primary">保存入站</button>
-        <button id="btnReloadInbounds">重新读取</button>
-        <span class="cfgmsg grow" id="inboundsMsg"></span>
-      </div>
+      <section class="panel">
+        <div class="panel-head">
+          <h2>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7"/><path d="M4 10V3"/><path d="M12 21v-9"/><path d="M12 8V3"/><path d="M20 21v-5"/><path d="M20 12V3"/><path d="M1 14h6"/><path d="M9 8h6"/><path d="M17 16h6"/></svg>
+            入站配置（Reality 参数 / sockopt / 端口 / 分享参数）
+          </h2>
+        </div>
+        <div class="cfg-desc">
+          这是面板的入站定义 JSON 数组（包含 <code>stream_settings</code> 里的 Reality 私钥、<code>sniffing</code>、以及生成订阅链接用的 <code>share</code>：<code>sni</code> / <code>public_key</code> / <code>short_id</code> / <code>flow</code> 等）。
+          注意 <b>privateKey 与 share.public_key / short_id 要对应</b>；改完保存会自动校验并重启 Xray，失败会回滚。客户端 <code>clients</code> 由面板自动注入，不用写在这里。
+        </div>
+        <textarea id="inboundsText" class="cfg-textarea" rows="22" spellcheck="false"></textarea>
+        <div class="row" style="margin-top:12px">
+          <button class="btn grad" id="btnSaveInbounds">保存入站</button>
+          <button class="btn" id="btnReloadInbounds">重新读取</button>
+          <span class="cfgmsg grow" id="inboundsMsg"></span>
+        </div>
+      </section>
     </div>
-  </div>
   </main>
 </div>
 
-<!-- 二维码弹窗 -->
+<!-- ===== 客户端编辑 / 添加抽屉 ===== -->
+<div id="drawerWrap" class="drawer-wrap" hidden>
+  <div class="scrim" id="drawerScrim"></div>
+  <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle">
+    <div class="drawer-head">
+      <div class="avatar av-violet" id="drawerAvatar">D</div>
+      <div>
+        <b id="drawerTitle">编辑客户端</b>
+        <small id="drawerSubTitle">保存后立即应用到 Xray 配置与订阅链接</small>
+      </div>
+      <button class="close" id="drawerClose" title="关闭">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
+      </button>
+    </div>
+    <div class="drawer-body">
+      <div class="form-row">
+        <label for="cliName">客户端名称 <small>Xray 统计键（email）</small></label>
+        <input id="cliName" maxlength="32" spellcheck="false" placeholder="英文/数字/下划线，最长 32 字符">
+      </div>
+      <div class="form-row">
+        <label for="cliAlias">线路别名 <small>节点在客户端里显示的名称</small></label>
+        <input id="cliAlias" maxlength="40" spellcheck="false" placeholder="留空 = 使用客户端名称">
+        <div class="form-hint">留空则使用客户端名称；只影响订阅里的显示名，不影响流量统计。</div>
+      </div>
+      <div class="form-row">
+        <label for="cliGroup">订阅分组名 <small>v2rayN 导入订阅时的分组名</small></label>
+        <input id="cliGroup" maxlength="40" spellcheck="false" placeholder="留空 = 使用客户端名称">
+      </div>
+      <div class="form-two">
+        <div class="form-row">
+          <label for="cliInbound">绑定入站</label>
+          <select id="cliInbound"></select>
+        </div>
+        <div class="form-row">
+          <label for="cliDays">有效期（天） <small>0 = 永久</small></label>
+          <input id="cliDays" type="number" min="0" step="1">
+        </div>
+      </div>
+      <div class="form-hint" id="cliExpireHint" style="margin-top:-8px;margin-bottom:12px"></div>
+      <div class="form-row">
+        <label for="cliQuota">流量上限（GB） <small>0 = 不限</small></label>
+        <input id="cliQuota" type="number" min="0" step="0.1">
+      </div>
+      <div class="form-hint" id="cliQuotaHint" style="margin-top:-8px;margin-bottom:12px"></div>
+      <div class="form-row">
+        <label for="cliNote">备注 <small>可选</small></label>
+        <textarea id="cliNote" maxlength="200" rows="2" spellcheck="false"></textarea>
+      </div>
+      <div id="drawerSubSection">
+        <div class="drawer-sub">订阅链接</div>
+        <div class="sub-row" style="margin-top:0">
+          <code id="drawerSubUrl"></code>
+          <button class="icon-btn" id="drawerCopySub" title="复制">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+          </button>
+          <button class="icon-btn" id="drawerQrBtn" title="二维码">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3z"/></svg>
+          </button>
+        </div>
+        <div class="form-hint">支持 Base64（v2rayN）/ Clash YAML / JSON 三种格式。</div>
+      </div>
+      <div class="form-err" id="cliErr"></div>
+    </div>
+    <div class="drawer-foot">
+      <button class="btn sm danger" id="cliDelete">删除</button>
+      <span class="spacer"></span>
+      <button class="btn" id="cliCancel">取消</button>
+      <button class="btn grad" id="cliSave">保存更改</button>
+    </div>
+  </aside>
+</div>
+
+<!-- ===== 二维码弹窗 ===== -->
 <div id="qrModal" class="modal" hidden>
   <div class="modal-card">
-    <div class="row">
-      <b id="qrTitle">订阅二维码</b>
-      <span class="grow"></span>
-      <button id="qrClose">关闭</button>
+    <div class="modal-head">
+      <span id="qrTitle">订阅二维码</span>
+      <button class="modal-close" id="qrClose" title="关闭">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
+      </button>
     </div>
     <div id="qrBox"></div>
-    <div class="muted small" id="qrUrl" style="word-break:break-all"></div>
-    <div style="margin-top:10px">
+    <div class="qr-url" id="qrUrl"></div>
+    <div class="qr-links">
       <a id="qrLinkBase" target="_blank" rel="noopener">Base64（v2rayN）</a>
       <a id="qrLinkClash" target="_blank" rel="noopener">Clash YAML</a>
       <a id="qrLinkJson" target="_blank" rel="noopener">JSON</a>
@@ -318,13 +965,14 @@
   </div>
 </div>
 
-<!-- 修改密码弹窗 -->
+<!-- ===== 修改密码弹窗 ===== -->
 <div id="pwdModal" class="modal" hidden>
-  <form class="modal-card" id="pwdForm" style="width:360px">
-    <div class="row" style="margin-bottom:14px">
-      <b>修改密码</b>
-      <span class="grow"></span>
-      <button type="button" id="pwdClose">关闭</button>
+  <form class="modal-card" id="pwdForm">
+    <div class="modal-head">
+      <span>修改密码</span>
+      <button type="button" class="modal-close" id="pwdClose" title="关闭">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
+      </button>
     </div>
     <div class="formfield">
       <label for="pwdOld">原密码</label>
@@ -340,8 +988,8 @@
     </div>
     <div class="pwd-err" id="pwdErr"></div>
     <div class="pwd-actions">
-      <button type="button" id="pwdCancel">取消</button>
-      <button type="submit" class="primary" id="pwdSubmit">确认修改</button>
+      <button type="button" class="btn" id="pwdCancel">取消</button>
+      <button type="submit" class="btn grad" id="pwdSubmit">确认修改</button>
     </div>
   </form>
 </div>
@@ -352,18 +1000,58 @@
 <script>
 (function () {
   const BASE = location.pathname.replace(/\/+$/, ''); // '' or '/legacycode'
+  const GI = 1024 * 1024 * 1024;
+  const VIEWS = ['home', 'clients', 'traffic', 'logs', 'config'];
+  const RANGE_NAMES = { '1d': '近 1 天', '3d': '近 3 天', '7d': '近 7 天', '30d': '近 30 天', 'month': '本月', 'months': '按月（近 12 个月）' };
+  const HOME_RANGE_NAMES = { '7d': '近 7 天', '30d': '近 30 天', 'month': '本月', 'months': '近 12 个月' };
+  const STATUS_META = {
+    active: { text: '正常', cls: 'ok' },
+    disabled: { text: '已停用', cls: 'off' },
+    expired: { text: '已过期', cls: 'warn' },
+    quota: { text: '流量超额', cls: 'bad' }
+  };
+  const AVATAR_CLASSES = ['av-blue', 'av-teal', 'av-violet'];
+  const LOG_TS_RE = /^(\d{4}[\/-]\d{2}[\/-]\d{2}\s+\d{2}:\d{2}:\d{2}(?:\.\d+)?)\s+(.*)$/;
+  const LVL_LABEL = { info: 'Info', warn: 'Warning', error: 'Error' };
+  const ICON_USERS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>';
+  const ICON_TREND = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/></svg>';
+  const ICON_DB = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>';
+  const ICON_BOLT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>';
+  const ICON_SERVER = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="2" y="3" width="20" height="8" rx="2"/><rect x="2" y="13" width="20" height="8" rx="2"/><line x1="6" y1="7" x2="6.01" y2="7"/><line x1="6" y1="17" x2="6.01" y2="17"/></svg>';
+  const ICON_CLOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>';
+  const ICON_EDIT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
+  const ICON_COPY = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+  const ICON_QR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3z"/></svg>';
+
   let state = null;
   let refreshTimer = null;
-  let currentView = 'clients';
+  let refreshing = false;
+  let currentView = 'home';
   let subBaseDirty = false;
   let nodeHostDirty = false;
   let trafficRange = '1d';
   let trafficClient = 'all';
   let trafficData = null;
   let trafficLoading = false;
+  let homeRange = '7d';
+  let homeBase = null;
+  let homeChart = null;
+  let homeLoading = false;
+  let homePending = false;
+  let clientSearch = '';
+  let clientFilter = 'all';
+  let drawerMode = null;
+  let drawerClientId = null;
+  let drawerInitial = null;
+  let logsParsed = [];
+  let logsVisible = [];
+  let logSearch = '';
+  let logLevel = 'all';
+  let logAutoScroll = true;
+  let lastLogsSig = '';
 
   const $ = (id) => document.getElementById(id);
-  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
   function toast(msg, isErr) {
     const t = $('toast');
@@ -398,17 +1086,19 @@
     return n.toFixed(n >= 100 ? 0 : (n >= 10 ? 1 : 2)) + ' ' + u[i];
   }
 
-  function fmtExpire(ts, now) {
-    if (!ts) return '永久';
+  function fmtBytesParts(n) {
+    const s = fmtBytes(n);
+    const i = s.lastIndexOf(' ');
+    return { num: s.slice(0, i), unit: s.slice(i + 1) };
+  }
+
+  function fmtDate(ts) {
     const d = new Date(ts * 1000);
-    const date = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-    const leftDays = Math.ceil((ts - now) / 86400);
-    if (ts <= now) return date + '（已过期）';
-    return date + '（剩 ' + leftDays + ' 天）';
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
   }
 
   function fmtUptime(ts) {
-    if (!ts) return '';
+    if (!ts) return '—';
     let s = Math.max(0, Math.floor(Date.now() / 1000 - ts));
     if (s < 60) return s + ' 秒';
     if (s < 3600) return Math.floor(s / 60) + ' 分钟';
@@ -416,11 +1106,50 @@
     return Math.floor(s / 86400) + ' 天 ' + Math.floor((s % 86400) / 3600) + ' 小时';
   }
 
+  function fmtExpireInfo(ts, now) {
+    if (!ts) return { html: '永久有效', text: '永久有效', left: null, expired: false };
+    const date = fmtDate(ts);
+    if (ts <= now) return { html: date + ' <span class="bad">· 已过期</span>', text: date + '（已过期）', left: 0, expired: true };
+    const left = Math.max(1, Math.ceil((ts - now) / 86400));
+    return { html: date + ' <span class="warn">· 剩 ' + left + ' 天</span>', text: date + '（剩 ' + left + ' 天）', left, expired: false };
+  }
+
+  function nowTime() {
+    const d = new Date();
+    return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') + ':' + String(d.getSeconds()).padStart(2, '0');
+  }
+
+  function axisLabel(lbl) {
+    if (/^\d\d-\d\d \d\d:\d\d$/.test(lbl)) return lbl.slice(6);
+    return lbl;
+  }
+
+  function statusOf(c) { return STATUS_META[c.status] || { text: c.status, cls: 'off' }; }
+  function avatarClass(i) { return AVATAR_CLASSES[((i % 3) + 3) % 3]; }
+  function initialOf(name) { return String(name || '?').trim().charAt(0).toUpperCase() || '?'; }
+  function inboundByKey(key) { return (state && state.inbounds || []).find(i => i.key === key) || null; }
+
+  async function copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch (e) {
+      const ta = document.createElement('textarea');
+      ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); } catch (err) {}
+      ta.remove();
+    }
+  }
+
+  // ================= 登录 / 壳层 =================
   function showLogin() {
     $('appView').hidden = true;
     $('loginView').hidden = false;
     clearInterval(refreshTimer);
     refreshTimer = null;
+    closeDrawer();
+    $('qrModal').hidden = true;
+    $('pwdModal').hidden = true;
     setTimeout(() => $('loginUser').focus(), 50);
   }
 
@@ -428,86 +1157,32 @@
     $('loginView').hidden = true;
     $('appView').hidden = false;
     if (!refreshTimer) refreshTimer = setInterval(() => { if (!document.hidden) refresh(); }, 15000);
+    if (currentView === 'home' && !homeBase && !homeLoading) loadHomeTraffic(false);
   }
 
   function switchView(v) {
     currentView = v;
-    $('clientsView').hidden = v !== 'clients';
-    $('configView').hidden = v !== 'config';
-    $('trafficView').hidden = v !== 'traffic';
-    $('tabClients').classList.toggle('active', v === 'clients');
-    $('tabConfig').classList.toggle('active', v === 'config');
-    $('tabTraffic').classList.toggle('active', v === 'traffic');
-    if (v === 'config') {
+    VIEWS.forEach(n => { $('view-' + n).hidden = n !== v; });
+    document.querySelectorAll('.rail-item[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === v));
+    if (!state) return;
+    if (v === 'home') {
+      renderHome();
+      if (!homeBase && !homeLoading) loadHomeTraffic(false);
+    } else if (v === 'clients') {
+      renderClients();
+    } else if (v === 'traffic') {
+      loadTraffic(true);
+    } else if (v === 'logs') {
+      renderLogs(true);
+    } else if (v === 'config') {
       loadGlobalConfig();
       loadInbounds();
     }
-    if (v === 'traffic') loadTraffic(true);
-  }
-
-  function render() {
-    const d = state;
-    const x = d.xray;
-    $('xrayDot').className = 'dot ' + (x.running ? 'ok' : 'bad');
-    $('xrayState').textContent = x.running ? 'Xray 运行中' : 'Xray 已停止';
-    const metas = [];
-    if (x.version) metas.push(x.version);
-    if (x.running && x.started_at) metas.push('已运行 ' + fmtUptime(x.started_at));
-    $('xrayMeta').textContent = metas.join(' · ');
-    $('verText').textContent = x.version || '';
-
-    // subscription base setting
-    if (!subBaseDirty) $('subBaseInput').value = d.settings.sub_public_base || '';
-    $('subPathTip').textContent = d.settings.sub_path || '/sub/';
-    $('subBaseEffective').textContent = '当前生效的订阅前缀：' + d.settings.sub_base;
-    if (!nodeHostDirty) $('nodeHostInput').value = d.settings.node_host || '';
-    $('nodeHostEffective').textContent = '当前生效的线路地址：' + d.settings.node_host_effective +
-      (d.settings.node_host ? '' : '（未设置域名，正在使用公网 IP）');
-
-    // inbound select
-    const sel = $('fInbound');
-    const cur = sel.value;
-    sel.innerHTML = d.inbounds.filter(i => i.enable).map(i =>
-      `<option value="${esc(i.key)}">${esc(i.name)} (${i.port})</option>`).join('');
-    if (cur && [...sel.options].some(o => o.value === cur)) sel.value = cur;
-
-    // rows
-    const now = d.server_time;
-    const statusText = { active: '正常', disabled: '已停用', expired: '已过期', quota: '流量超额' };
-    $('tbody').innerHTML = d.clients.map(c => {
-      const quota = c.quota_bytes > 0 ? fmtBytes(c.quota_bytes) : '不限';
-      const pct = c.quota_bytes > 0 ? Math.min(100, Math.round(c.used_total / c.quota_bytes * 100)) + '%' : '';
-      return `<tr data-id="${esc(c.id)}">
-        <td><b>${esc(c.name)}</b>
-            <div class="muted small">线路别名：${esc(c.alias_effective || c.name)} · 分组：${esc(c.group_effective || c.name)}</div>
-            ${c.note ? `<div class="muted small">${esc(c.note)}</div>` : ''}</td>
-        <td>${esc(c.inbound_name)}</td>
-        <td><span class="badge ${esc(c.status)}">${statusText[c.status] || c.status}</span></td>
-        <td>${fmtExpire(c.expire_at, now)}</td>
-        <td>↑ ${fmtBytes(c.used_up)} · ↓ ${fmtBytes(c.used_down)}
-            <div class="muted small">共 ${fmtBytes(c.used_total)} / ${quota}${pct ? '（' + pct + '）' : ''}</div></td>
-        <td><code class="sub" title="${esc(c.sub_url)}">${esc(c.sub_url)}</code><br>
-            <button data-act="copy" data-id="${esc(c.id)}">复制</button>
-            <button data-act="qr" data-id="${esc(c.id)}">二维码</button></td>
-        <td><div class="actions">
-          <button data-act="toggle" data-id="${esc(c.id)}">${c.enable ? '停用' : '启用'}</button>
-          <button data-act="alias" data-id="${esc(c.id)}">改别名</button>
-          <button data-act="group" data-id="${esc(c.id)}">改分组名</button>
-          <button data-act="renew" data-id="${esc(c.id)}">改有效期</button>
-          <button data-act="quota" data-id="${esc(c.id)}">改流量上限</button>
-          <button data-act="del" class="danger" data-id="${esc(c.id)}">删除</button>
-        </div></td>
-      </tr>`;
-    }).join('');
-    $('emptyTip').hidden = d.clients.length > 0;
-
-    const logs = x.logs && x.logs.length ? x.logs.slice(-200).join('\n') : '暂无日志';
-    $('logsBox').textContent = logs;
-
-    if (currentView === 'traffic' && state) loadTraffic(false);
   }
 
   async function refresh() {
+    if (refreshing) return;
+    refreshing = true;
     try {
       state = await api('/api/overview');
       showApp();
@@ -515,216 +1190,564 @@
     } catch (e) {
       if (e.status === 401) showLogin();
       else toast(e.message, true);
+    } finally {
+      refreshing = false;
     }
   }
 
-  // ---- login ----
-  $('loginForm').addEventListener('submit', async (ev) => {
-    ev.preventDefault();
-    $('loginErr').textContent = '';
-    try {
-      await api('/api/login', { method: 'POST', body: JSON.stringify({ username: $('loginUser').value.trim(), password: $('loginPass').value }) });
-      $('loginPass').value = '';
-      await refresh();
-    } catch (e) {
-      $('loginErr').textContent = e.message;
-    }
-  });
-
-  $('btnLogout').addEventListener('click', async () => {
-    try { await api('/api/logout', { method: 'POST', body: '{}' }); } catch (e) {}
-    showLogin();
-  });
-
-  // ---- change password modal ----
-  function openPwdModal() {
-    $('pwdOld').value = '';
-    $('pwdNew').value = '';
-    $('pwdNew2').value = '';
-    $('pwdErr').textContent = '';
-    $('pwdSubmit').disabled = false;
-    $('pwdSubmit').textContent = '确认修改';
-    $('pwdModal').hidden = false;
-    setTimeout(() => $('pwdOld').focus(), 30);
+  function render() {
+    if (!state) return;
+    const badge = $('railClientBadge');
+    badge.textContent = state.clients.length;
+    badge.hidden = state.clients.length === 0;
+    if (currentView === 'home') renderHome();
+    else if (currentView === 'clients') renderClients();
+    else if (currentView === 'traffic') loadTraffic(false);
+    else if (currentView === 'logs') renderLogs(false);
   }
-  function closePwdModal() { $('pwdModal').hidden = true; }
 
-  $('btnPwd').addEventListener('click', openPwdModal);
-  $('pwdClose').addEventListener('click', closePwdModal);
-  $('pwdCancel').addEventListener('click', closePwdModal);
-  $('pwdModal').addEventListener('click', (ev) => { if (ev.target === $('pwdModal')) closePwdModal(); });
-  $('pwdForm').addEventListener('submit', async (ev) => {
-    ev.preventDefault();
-    const oldP = $('pwdOld').value;
-    const newP = $('pwdNew').value;
-    const newP2 = $('pwdNew2').value;
-    const err = $('pwdErr');
-    err.textContent = '';
-    if (!oldP) { err.textContent = '请输入原密码'; $('pwdOld').focus(); return; }
-    if (newP.length < 8) { err.textContent = '新密码至少 8 位'; $('pwdNew').focus(); return; }
-    if (newP.length > 128) { err.textContent = '新密码最长 128 位'; $('pwdNew').focus(); return; }
-    if (newP !== newP2) { err.textContent = '两次输入的新密码不一致'; $('pwdNew2').focus(); return; }
-    if (newP === oldP) { err.textContent = '新密码不能与原密码相同'; $('pwdNew').focus(); return; }
-    const btn = $('pwdSubmit');
-    btn.disabled = true;
-    btn.textContent = '提交中…';
-    try {
-      await api('/api/password', { method: 'POST', body: JSON.stringify({ old: oldP, 'new': newP }) });
-      closePwdModal();
-      toast('密码已修改');
-    } catch (e) {
-      err.textContent = e.message || '修改失败';
+  // ================= 首页 =================
+  function miniBars(points) {
+    if (!points || !points.length) return '';
+    const vals = points.map(p => (p.up || 0) + (p.down || 0));
+    const max = Math.max.apply(null, vals.concat([1]));
+    const n = vals.length;
+    const gap = 3;
+    const bw = Math.max(3, Math.min(12, Math.floor((92 - gap * (n - 1)) / n)));
+    let x = 2, bars = '';
+    vals.forEach((v, i) => {
+      const h = Math.max(2, Math.round(v / max * 32));
+      const color = i === n - 1 ? '#38bdf8' : '#7c5cff';
+      bars += '<rect x="' + x + '" y="' + (40 - h) + '" width="' + bw + '" height="' + h + '" rx="2" fill="' + color + '"/>';
+      x += bw + gap;
+    });
+    return '<svg class="hero-chart" viewBox="0 0 96 40">' + bars + '</svg>';
+  }
+
+  function miniLines(points) {
+    if (!points || !points.length) return '';
+    const n = points.length;
+    let max = 1;
+    points.forEach(p => { max = Math.max(max, p.up || 0, p.down || 0); });
+    const px = (i) => n === 1 ? 48 : 2 + i * (91 / (n - 1));
+    const py = (v) => 36 - (v / max) * 28;
+    const line = (key) => points.map((p, i) => (i ? 'L' : 'M') + px(i).toFixed(1) + ',' + py(p[key] || 0).toFixed(1)).join(' ');
+    const last = points[n - 1];
+    return '<svg class="hero-chart" viewBox="0 0 96 40">' +
+      '<path d="' + line('up') + '" fill="none" stroke="#7c5cff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" opacity=".75"/>' +
+      '<path d="' + line('down') + '" fill="none" stroke="#38bdf8" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>' +
+      '<circle cx="' + px(n - 1) + '" cy="' + py(last.down || 0) + '" r="2.4" fill="#38bdf8"/>' +
+      '</svg>';
+  }
+
+  function buildHomeChart(points) {
+    const pts = points || [];
+    let maxV = 0;
+    pts.forEach(p => { maxV = Math.max(maxV, p.up || 0, p.down || 0); });
+    if (!pts.length || maxV <= 0) {
+      return '<div class="empty-state">该范围内暂无流量记录（历史从本版本部署后开始累计）</div>';
     }
-    btn.disabled = false;
-    btn.textContent = '确认修改';
-  });
-  document.addEventListener('keydown', (ev) => {
-    if (ev.key !== 'Escape') return;
-    if (!$('pwdModal').hidden) closePwdModal();
-    if (!$('qrModal').hidden) $('qrModal').hidden = true;
-  });
-
-  $('btnRestart').addEventListener('click', async () => {
-    if (!confirm('确定重启 Xray 吗？所有连接会断开约 1 秒。')) return;
-    $('btnRestart').disabled = true;
-    try {
-      await api('/api/xray/restart', { method: 'POST', body: '{}' });
-      toast('Xray 已重启');
-      await refresh();
-    } catch (e) { toast(e.message, true); }
-    $('btnRestart').disabled = false;
-  });
-
-  // ---- tabs ----
-  $('tabClients').addEventListener('click', () => switchView('clients'));
-  $('tabConfig').addEventListener('click', () => switchView('config'));
-  $('tabTraffic').addEventListener('click', () => switchView('traffic'));
-
-  // ---- subscription base setting ----
-  $('subBaseInput').addEventListener('input', () => { subBaseDirty = true; });
-  $('btnSaveSubBase').addEventListener('click', async () => {
-    try {
-      const r = await api('/api/settings', { method: 'POST', body: JSON.stringify({ sub_public_base: $('subBaseInput').value.trim() }) });
-      subBaseDirty = false;
-      toast('已保存，当前订阅前缀: ' + r.sub_base);
-      await refresh();
-    } catch (e) { toast(e.message, true); }
-  });
-
-  // ---- node host (线路地址) setting ----
-  $('nodeHostInput').addEventListener('input', () => { nodeHostDirty = true; });
-  $('btnSaveNodeHost').addEventListener('click', async () => {
-    try {
-      const r = await api('/api/settings', { method: 'POST', body: JSON.stringify({ node_host: $('nodeHostInput').value.trim() }) });
-      nodeHostDirty = false;
-      toast('已保存，当前线路地址: ' + r.node_host_effective);
-      await refresh();
-    } catch (e) { toast(e.message, true); }
-  });
-
-  // ---- add client ----
-  $('addForm').addEventListener('submit', async (ev) => {
-    ev.preventDefault();
-    const body = {
-      name: $('fName').value.trim(),
-      alias: $('fAlias').value.trim(),
-      group_name: $('fGroup').value.trim(),
-      inbound: $('fInbound').value,
-      expire_days: parseFloat($('fDays').value) || 0,
-      quota_gb: parseFloat($('fQuota').value) || 0,
+    const W = 760, H = 210, padL = 52, padR = 12, padT = 14, padB = 26;
+    const plotW = W - padL - padR, plotH = H - padT - padB, baseY = padT + plotH;
+    const n = pts.length;
+    const xAt = (i) => n === 1 ? padL + plotW / 2 : padL + plotW * i / (n - 1);
+    const yAt = (v) => baseY - (v / maxV) * plotH;
+    const svg = [];
+    svg.push('<svg class="area-chart" viewBox="0 0 ' + W + ' ' + H + '" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="流量趋势">');
+    svg.push('<defs>' +
+      '<linearGradient id="hcDown" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#38bdf8" stop-opacity=".34"/><stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/></linearGradient>' +
+      '<linearGradient id="hcUp" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#7c5cff" stop-opacity=".38"/><stop offset="100%" stop-color="#7c5cff" stop-opacity="0"/></linearGradient>' +
+      '</defs>');
+    for (let g = 0; g <= 4; g++) {
+      const v = maxV * g / 4;
+      const y = baseY - plotH * g / 4;
+      svg.push('<line x1="' + padL + '" y1="' + y.toFixed(1) + '" x2="' + (W - padR) + '" y2="' + y.toFixed(1) + '" stroke="rgba(124,142,255,.09)" stroke-width="1"/>');
+      svg.push('<text x="' + (padL - 7) + '" y="' + (y + 4).toFixed(1) + '" fill="#64709a" font-size="10" text-anchor="end">' + esc(fmtBytes(v)) + '</text>');
+    }
+    const series = (key) => {
+      let line = '';
+      pts.forEach((p, i) => {
+        const x = xAt(i), y = yAt(p[key] || 0);
+        line += (i ? 'L' : 'M') + x.toFixed(1) + ',' + y.toFixed(1);
+      });
+      return line;
     };
-    if (!body.name) { toast('请填写名称', true); return; }
-    try {
-      await api('/api/clients', { method: 'POST', body: JSON.stringify(body) });
-      $('fName').value = ''; $('fAlias').value = ''; $('fGroup').value = ''; $('fDays').value = ''; $('fQuota').value = '';
-      toast('已添加');
-      await refresh();
-    } catch (e) { toast(e.message, true); }
-  });
-
-  // ---- QR modal ----
-  function showQR(c) {
-    $('qrTitle').textContent = '订阅二维码 · ' + c.name;
-    $('qrUrl').textContent = c.sub_url;
-    $('qrBox').innerHTML = '';
-    try {
-      const qr = qrcode(0, 'M');
-      qr.addData(c.sub_url);
-      qr.make();
-      $('qrBox').innerHTML = qr.createSvgTag({ cellSize: 5, margin: 12, scalable: true });
-    } catch (e) {
-      $('qrBox').textContent = '二维码生成失败: ' + e.message;
+    const area = (line) => line + ' L' + xAt(n - 1).toFixed(1) + ',' + baseY + ' L' + xAt(0).toFixed(1) + ',' + baseY + ' Z';
+    const downLine = series('down'), upLine = series('up');
+    svg.push('<path d="' + area(downLine) + '" fill="url(#hcDown)"/>');
+    svg.push('<path d="' + downLine + '" fill="none" stroke="#38bdf8" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>');
+    svg.push('<path d="' + area(upLine) + '" fill="url(#hcUp)"/>');
+    svg.push('<path d="' + upLine + '" fill="none" stroke="#7c5cff" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round"/>');
+    const lx = xAt(n - 1), lp = pts[n - 1];
+    svg.push('<line x1="' + lx.toFixed(1) + '" y1="' + padT + '" x2="' + lx.toFixed(1) + '" y2="' + baseY + '" stroke="rgba(124,142,255,.28)" stroke-dasharray="3 3"/>');
+    svg.push('<circle cx="' + lx.toFixed(1) + '" cy="' + yAt(lp.down || 0).toFixed(1) + '" r="3.5" fill="#38bdf8" stroke="#07101f" stroke-width="1.5"/>');
+    svg.push('<circle cx="' + lx.toFixed(1) + '" cy="' + yAt(lp.up || 0).toFixed(1) + '" r="3.5" fill="#7c5cff" stroke="#07101f" stroke-width="1.5"/>');
+    const idxSet = new Set();
+    if (n <= 8) { for (let i = 0; i < n; i++) idxSet.add(i); }
+    else {
+      const steps = 6;
+      for (let j = 0; j < steps; j++) idxSet.add(Math.round(j * (n - 1) / (steps - 1)));
     }
-    $('qrLinkBase').href = c.sub_url;
-    $('qrLinkClash').href = c.sub_url_clash || (c.sub_url + (c.sub_url.indexOf('?') >= 0 ? '&' : '?') + 'format=clash');
-    $('qrLinkJson').href = c.sub_url_json || (c.sub_url + (c.sub_url.indexOf('?') >= 0 ? '&' : '?') + 'format=json');
-    $('qrModal').hidden = false;
+    idxSet.forEach(i => {
+      const anchor = i === 0 ? 'start' : (i === n - 1 ? 'end' : 'middle');
+      const x = i === 0 ? padL : (i === n - 1 ? W - padR : xAt(i));
+      svg.push('<text x="' + x.toFixed(1) + '" y="' + (H - 7) + '" fill="#64709a" font-size="10.5" text-anchor="' + anchor + '">' + esc(axisLabel(pts[i].label || '')) + '</text>');
+    });
+    svg.push('</svg>');
+    return svg.join('');
   }
-  $('qrClose').addEventListener('click', () => { $('qrModal').hidden = true; });
-  $('qrModal').addEventListener('click', (ev) => { if (ev.target === $('qrModal')) $('qrModal').hidden = true; });
 
-  // ---- row actions ----
-  $('tbody').addEventListener('click', async (ev) => {
-    const btn = ev.target.closest('button[data-act]');
-    if (!btn || !state) return;
-    const id = btn.dataset.id;
-    const act = btn.dataset.act;
-    const c = state.clients.find(x => x.id === id);
-    if (!c) return;
+  function renderHome() {
+    const d = state;
+    if (!d) return;
+    const x = d.xray || {};
+    const nodeHost = d.settings.node_host_effective || d.settings.public_host || '';
+    const clients = d.clients || [];
+    const counts = { active: 0, disabled: 0, expired: 0, quota: 0 };
+    clients.forEach(c => { if (counts[c.status] != null) counts[c.status]++; });
+    const abnormal = clients.length - counts.active;
+
+    $('homePulse').className = 'pulse' + (x.running ? '' : ' bad');
+    $('homePillText').textContent = 'Xray ' + (x.version || '') + ' · ' + (x.running ? ('运行 ' + fmtUptime(x.started_at)) : '已停止');
+    $('homeSub').textContent = nodeHost + ' · 概览 · ' + clients.length + ' 个客户端';
+
+    // 概览卡 1：客户端
+    $('heroClients').innerHTML =
+      '<div class="k">' + ICON_USERS + '在线客户端</div>' +
+      '<div class="v">' + counts.active + ' <small>/ ' + clients.length + ' 正常</small></div>' +
+      '<div class="s">' + (abnormal > 0 ? (abnormal + ' 个停用 / 异常') : '全部启用 · 0 个异常') + '</div>';
+
+    // 概览卡 2：今日流量（homeBase 是 7 天日桶数据）
+    const todayPoint = homeBase && homeBase.points && homeBase.points.length ? homeBase.points[homeBase.points.length - 1] : null;
+    if (todayPoint) {
+      const tp = fmtBytesParts((todayPoint.up || 0) + (todayPoint.down || 0));
+      $('heroToday').innerHTML =
+        '<div class="k">' + ICON_TREND + '今日流量</div>' +
+        '<div class="v">' + tp.num + ' <small>' + tp.unit + '</small></div>' +
+        '<div class="s"><span class="up">↑ ' + fmtBytes(todayPoint.up) + '</span> · <span class="down">↓ ' + fmtBytes(todayPoint.down) + '</span></div>' +
+        miniBars(homeBase.points);
+    } else {
+      $('heroToday').innerHTML = '<div class="k">' + ICON_TREND + '今日流量</div><div class="v">—</div><div class="s">等待流量数据…</div>';
+    }
+
+    // 概览卡 3：本月累计
+    const monthPoint = homeBase && homeBase.monthly && homeBase.monthly.length ? homeBase.monthly[homeBase.monthly.length - 1] : null;
+    if (monthPoint) {
+      const mp = fmtBytesParts((monthPoint.up || 0) + (monthPoint.down || 0));
+      $('heroMonth').innerHTML =
+        '<div class="k">' + ICON_DB + '本月累计</div>' +
+        '<div class="v">' + mp.num + ' <small>' + mp.unit + '</small></div>' +
+        '<div class="s"><span class="up">↑ ' + fmtBytes(monthPoint.up) + '</span> · <span class="down">↓ ' + fmtBytes(monthPoint.down) + '</span></div>' +
+        miniLines(homeBase.monthly);
+    } else {
+      $('heroMonth').innerHTML = '<div class="k">' + ICON_DB + '本月累计</div><div class="v">—</div><div class="s">等待流量数据…</div>';
+    }
+
+    // 概览卡 4：节点状态
+    const firstInb = (d.inbounds || []).find(i => i.enable) || (d.inbounds || [])[0] || {};
+    const ringColor = x.running ? '#4ade80' : '#fb7185';
+    const dash = x.running ? '78 88' : '22 88';
+    $('heroNode').innerHTML =
+      '<div class="k">' + ICON_BOLT + '节点状态</div>' +
+      '<div class="v">' + (x.running ? '运行中' : '已停止') + ' <small>' + esc(firstInb.port || '') + '</small></div>' +
+      '<div class="s">' + esc(nodeHost) + ' · ' + (x.running ? '服务正常' : '进程未运行') + '</div>' +
+      '<svg class="hero-ring" viewBox="0 0 36 36">' +
+      '<circle cx="18" cy="18" r="14" fill="none" stroke="rgba(124,142,255,.16)" stroke-width="3.5"/>' +
+      '<circle cx="18" cy="18" r="14" fill="none" stroke="' + ringColor + '" stroke-width="3.5" stroke-linecap="round" stroke-dasharray="' + dash + '" transform="rotate(-90 18 18)"/>' +
+      '<circle cx="18" cy="18" r="4" fill="' + ringColor + '"/>' +
+      '</svg>';
+
+    // 流量趋势
+    const cdata = homeChart || homeBase;
+    const rangeKey = (cdata && cdata.range) || homeRange;
+    const summary = (cdata && cdata.summary) || { up: 0, down: 0, total: 0 };
+    $('homeChartSummary').innerHTML =
+      '<div class="item"><div class="k">' + esc(HOME_RANGE_NAMES[rangeKey] || rangeKey) + '合计</div><div class="v">' + fmtBytes(summary.total) + '</div></div>' +
+      '<div class="item"><div class="k">上行</div><div class="v up">↑ ' + fmtBytes(summary.up) + '</div></div>' +
+      '<div class="item"><div class="k">下行</div><div class="v down">↓ ' + fmtBytes(summary.down) + '</div></div>' +
+      '<div class="chart-legend legend-right"><span><i style="background:#7c5cff"></i>上行</span><span><i style="background:#38bdf8"></i>下行</span></div>';
+    $('homeChartBox').innerHTML = homeChart ? buildHomeChart(homeChart.points) : '<div class="empty-state">加载流量数据…</div>';
+    $('homeRanges').querySelectorAll('button[data-hrange]').forEach(b => b.classList.toggle('on', b.dataset.hrange === homeRange));
+
+    // 节点信息面板
+    const chipHtml = (d.inbounds || []).map(i =>
+      '<span class="tag ' + (i.protocol === 'vless' ? 'violet' : '') + '">' + esc(i.name) + ' · ' + i.port + '</span>').join('') || '<span class="dim">无</span>';
+    $('homeNodePanel').innerHTML =
+      '<div class="panel-head"><h2>' + ICON_SERVER + '节点信息</h2>' +
+      '<div class="home-node-actions"><span class="status ' + (x.running ? 'ok' : 'bad') + '"><span class="dot"></span>' + (x.running ? '运行中' : '已停止') + '</span>' +
+      '<button class="mini-act" data-act="restart">重启</button></div></div>' +
+      '<div class="info-row"><span class="k">Xray 版本</span><span class="v">' + esc(x.version || '未知') + '</span></div>' +
+      '<div class="info-row"><span class="k">运行时间</span><span class="v">' + (x.running ? fmtUptime(x.started_at) : '—') + '</span></div>' +
+      '<div class="info-row"><span class="k">监听入站</span><span class="inbound-chips">' + chipHtml + '</span></div>' +
+      '<div class="info-row"><span class="k">线路地址</span><span class="v">' + esc(nodeHost) + '</span></div>' +
+      '<div class="info-row"><span class="k">订阅前缀</span><span class="v"><code title="' + esc(d.settings.sub_base) + '">' + esc(d.settings.sub_base) + '</code></span></div>' +
+      '<div class="info-row"><span class="k">客户端</span><span class="v">' + counts.active + ' 个正常 <span class="dim" style="font-weight:400">· ' + abnormal + ' 个停用 / 异常</span></span></div>';
+
+    // 客户端概览表
+    const now = d.server_time;
+    $('homeClientRows').innerHTML = clients.map((c, i) => {
+      const exp = fmtExpireInfo(c.expire_at, now);
+      const st = statusOf(c);
+      const quota = c.quota_bytes > 0 ? ' / ' + fmtBytes(c.quota_bytes) : '';
+      return '<tr>' +
+        '<td><div class="who"><div class="avatar ' + avatarClass(i) + '">' + esc(initialOf(c.name)) + '</div>' +
+        '<div><div class="nm">' + esc(c.name) + '</div><div class="sub">别名 · ' + esc(c.alias_effective || c.name) + '</div></div></div></td>' +
+        '<td><span class="tag ' + ((inboundByKey(c.inbound) || {}).protocol === 'vless' ? 'violet' : '') + '">' + esc(c.inbound_name || c.inbound) + '</span></td>' +
+        '<td><span class="status ' + st.cls + '"><span class="dot"></span>' + st.text + '</span></td>' +
+        '<td class="small">' + (c.expire_at ? exp.html : '<span class="muted">永久有效</span>') + '</td>' +
+        '<td class="small"><span style="color:#8ab8ff">↑ ' + fmtBytes(c.used_up) + '</span> · <span style="color:#7de8c3">↓ ' + fmtBytes(c.used_down) + '</span>' + quota + '</td>' +
+        '</tr>';
+    }).join('') || '<tr><td colspan="5" class="muted" style="text-align:center;padding:18px">暂无客户端</td></tr>';
+  }
+
+  async function loadHomeTraffic(showErr) {
+    if (homeLoading) { homePending = true; return; }
+    homeLoading = true;
     try {
-      if (act === 'copy') {
-        try {
-          await navigator.clipboard.writeText(c.sub_url);
-        } catch (e) {
-          const ta = document.createElement('textarea');
-          ta.value = c.sub_url; document.body.appendChild(ta); ta.select();
-          document.execCommand('copy'); ta.remove();
-        }
-        toast('订阅链接已复制');
-        return;
-      }
-      if (act === 'qr') { showQR(c); return; }
-      if (act === 'toggle') {
-        await api('/api/clients/' + id + '/update', { method: 'POST', body: JSON.stringify({ enable: !c.enable }) });
-        toast(c.enable ? '已停用' : '已启用');
-      } else if (act === 'alias') {
-        const curAlias = c.alias_effective || c.name;
-        const v = prompt('线路别名（订阅导入 v2rayN 等客户端后节点显示的名称；留空 = 使用客户端名称）', curAlias);
-        if (v === null) return;
-        await api('/api/clients/' + id + '/update', { method: 'POST', body: JSON.stringify({ alias: v.trim() }) });
-        toast('线路别名已更新，重新导入订阅或刷新订阅后生效');
-      } else if (act === 'group') {
-        const curGroup = c.group_effective || c.name;
-        const v = prompt('订阅分组名（v2rayN 导入订阅时显示的分组名；留空 = 使用客户端名称）', curGroup);
-        if (v === null) return;
-        await api('/api/clients/' + id + '/update', { method: 'POST', body: JSON.stringify({ group_name: v.trim() }) });
-        toast('分组名已更新，请重新复制订阅链接导入');
-      } else if (act === 'renew') {
-        const curDays = c.expire_at ? Math.max(1, Math.round((c.expire_at - state.server_time) / 86400)) : 0;
-        const v = prompt('有效天数（从今天起算，0 = 永久）', String(curDays || 30));
-        if (v === null) return;
-        const days = parseFloat(v);
-        if (isNaN(days) || days < 0) { toast('天数无效', true); return; }
-        await api('/api/clients/' + id + '/update', { method: 'POST', body: JSON.stringify({ expire_days: days }) });
-        toast('有效期已更新');
-      } else if (act === 'quota') {
-        const curGB = c.quota_bytes > 0 ? +(c.quota_bytes / 1024 / 1024 / 1024).toFixed(2) : 0;
-        const v = prompt('流量上限 GB（0 = 不限）', String(curGB));
-        if (v === null) return;
-        const gb = parseFloat(v);
-        if (isNaN(gb) || gb < 0) { toast('数值无效', true); return; }
-        await api('/api/clients/' + id + '/update', { method: 'POST', body: JSON.stringify({ quota_gb: gb }) });
-        toast('流量上限已更新');
-      } else if (act === 'del') {
-        if (!confirm('确定删除客户端「' + c.name + '」吗？此操作不可恢复。')) return;
-        await api('/api/clients/' + id + '/delete', { method: 'POST', body: '{}' });
-        toast('已删除');
-      }
-      await refresh();
-    } catch (e) { toast(e.message, true); }
-  });
+      const base = await api('/api/traffic?range=7d&client=all');
+      homeBase = base;
+      if (homeRange === '7d') homeChart = base;
+      else homeChart = await api('/api/traffic?range=' + encodeURIComponent(homeRange) + '&client=all');
+      if (state && currentView === 'home') renderHome();
+    } catch (e) {
+      if (showErr) toast(e.message, true);
+    }
+    homeLoading = false;
+    if (homePending) { homePending = false; loadHomeTraffic(false); }
+  }
 
-  // ---- config editors ----
+  // ================= 客户端配置 =================
+  function renderClients() {
+    const d = state;
+    if (!d) return;
+    const s = d.settings;
+    if (!subBaseDirty) $('subBaseInput').value = s.sub_public_base || '';
+    $('subPathTip').textContent = s.sub_path || '/sub/';
+    $('subBaseEffective').textContent = '当前生效的订阅前缀：' + s.sub_base;
+    if (!nodeHostDirty) $('nodeHostInput').value = s.node_host || '';
+    $('nodeHostEffective').textContent = '当前生效的线路地址：' + s.node_host_effective + (s.node_host ? '' : '（未设置域名，正在使用公网 IP）');
+    const nodeTag = $('nodeHostTag');
+    nodeTag.textContent = s.node_host ? '已设置域名' : '使用公网 IP';
+    nodeTag.className = 'tag ' + (s.node_host ? 'green' : 'amber');
+
+    const all = d.clients || [];
+    const counts = { active: 0, disabled: 0, expired: 0, quota: 0 };
+    all.forEach(c => { if (counts[c.status] != null) counts[c.status]++; });
+    const abnormal = all.length - counts.active;
+    $('clientsPill').textContent = all.length + ' 个客户端 · ' + (abnormal === 0 ? '全部正常' : (abnormal + ' 个需处理'));
+    $('clientsSummary').innerHTML = '<b>' + (clientSearch || clientFilter !== 'all' ? '筛选结果' : '全部客户端') + '</b>共 ' + all.length +
+      ' 个 · 正常 ' + counts.active + ' · 停用 ' + counts.disabled + ' · 已过期 ' + counts.expired + (counts.quota ? ' · 流量超额 ' + counts.quota : '');
+    const defs = [['all', '全部', all.length], ['active', '正常', counts.active], ['disabled', '停用', counts.disabled], ['expired', '已过期', counts.expired], ['quota', '超额', counts.quota]];
+    $('clientFilters').innerHTML = defs.map(([k, label, n]) =>
+      '<button data-filter="' + k + '" class="' + (clientFilter === k ? 'on' : '') + '">' + label + ' ' + n + '</button>').join('');
+
+    const q = clientSearch.toLowerCase();
+    const list = all.filter(c => {
+      if (clientFilter !== 'all' && c.status !== clientFilter) return false;
+      if (!q) return true;
+      return [c.name, c.alias_effective, c.group_effective, c.inbound_name, c.note].some(v => String(v || '').toLowerCase().includes(q));
+    });
+    const now = d.server_time;
+    $('clientGrid').innerHTML = list.map(c => {
+      const i = all.findIndex(x => x.id === c.id);
+      const st = statusOf(c);
+      const inb = inboundByKey(c.inbound) || {};
+      const exp = fmtExpireInfo(c.expire_at, now);
+      let progress;
+      if (c.quota_bytes > 0) {
+        const pct = Math.min(100, c.used_total / c.quota_bytes * 100);
+        const pctTxt = pct >= 10 ? pct.toFixed(0) : pct.toFixed(1);
+        const left = Math.max(0, c.quota_bytes - c.used_total);
+        progress =
+          '<div class="cc-meta"><span>流量配额</span><b>' + fmtBytes(c.used_total) + ' <small>/ ' + fmtBytes(c.quota_bytes) + ' · ' + pctTxt + '%</small></b></div>' +
+          '<div class="bar"><i style="width:' + Math.max(pct, 1.5).toFixed(1) + '%"></i></div>' +
+          '<div class="usage-line"><span><span class="up">↑ ' + fmtBytes(c.used_up) + '</span> · <span class="down">↓ ' + fmtBytes(c.used_down) + '</span></span>' +
+          '<span>' + (c.used_total >= c.quota_bytes ? '已超额' : '剩 ' + fmtBytes(left)) + '</span></div>';
+      } else {
+        progress =
+          '<div class="cc-meta"><span>累计流量</span><b>' + fmtBytes(c.used_total) + '</b></div>' +
+          '<div class="bar unlimited"><i style="width:100%"></i></div>' +
+          '<div class="usage-line"><span><span class="up">↑ ' + fmtBytes(c.used_up) + '</span> · <span class="down">↓ ' + fmtBytes(c.used_down) + '</span></span><span>不限流量</span></div>';
+      }
+      const groupTagCls = c.group_effective && c.group_effective !== c.name ? 'amber' : '';
+      return '<article class="client-card' + (c.status === 'active' && c.enable ? '' : '') + '" data-id="' + esc(c.id) + '">' +
+        '<div class="cc-top"><div class="avatar ' + avatarClass(i) + '">' + esc(initialOf(c.name)) + '</div>' +
+        '<div style="min-width:0"><div class="cc-name">' + esc(c.name) + '</div><div class="cc-alias">别名 · ' + esc(c.alias_effective || c.name) + '</div></div>' +
+        '<span class="status ' + st.cls + ' cc-status"><span class="dot"></span>' + st.text + '</span></div>' +
+        '<div class="cc-tags"><span class="tag violet">' + esc(c.inbound_name || c.inbound) + '</span>' +
+        (inb.port ? '<span class="tag">端口 ' + inb.port + '</span>' : '') +
+        '<span class="tag ' + groupTagCls + '">分组 ' + esc(c.group_effective || c.name) + '</span></div>' +
+        '<div class="kv-line" style="border-top:0;padding-top:0"><span>线路别名</span><b>' + esc(c.alias_effective || c.name) +
+        ' <button class="link-btn" data-act="alias" data-id="' + esc(c.id) + '">修改</button></b></div>' +
+        '<div class="kv-line"><span>订阅分组名</span><b>' + esc(c.group_effective || c.name) +
+        ' <button class="link-btn" data-act="group" data-id="' + esc(c.id) + '">修改</button></b></div>' +
+        '<div class="kv-line"><span>有效期</span><b>' + ICON_CLOCK + (c.expire_at ? exp.html : '永久有效') + '</b></div>' +
+        '<div style="padding-top:11px">' + progress + '</div>' +
+        '<div class="sub-row"><code title="' + esc(c.sub_url) + '">' + esc(c.sub_url) + '</code>' +
+        '<button class="icon-btn" data-act="copy" data-id="' + esc(c.id) + '" title="复制订阅链接">' + ICON_COPY + '</button>' +
+        '<button class="icon-btn" data-act="qr" data-id="' + esc(c.id) + '" title="二维码">' + ICON_QR + '</button></div>' +
+        '<div class="cc-foot"><button class="switch ' + (c.enable ? '' : 'off') + '" data-act="toggle" data-id="' + esc(c.id) + '" title="' + (c.enable ? '停用' : '启用') + '"></button>' +
+        '<span class="label">' + (c.enable ? '已启用' : '已停用') + '</span>' +
+        '<button class="mini-act primary" data-act="edit" data-id="' + esc(c.id) + '">' + ICON_EDIT + '编辑配置</button></div>' +
+        '</article>';
+    }).join('');
+    const empty = $('emptyTip');
+    if (list.length === 0) {
+      empty.textContent = all.length === 0 ? '还没有客户端，点击右上角「添加客户端」创建一个。' : '没有匹配当前搜索 / 筛选条件的客户端。';
+      empty.hidden = false;
+    } else {
+      empty.hidden = true;
+    }
+  }
+
+  function openDrawer(mode, client, focusId) {
+    if (!state) return;
+    drawerMode = mode;
+    drawerClientId = client ? client.id : null;
+    const isAdd = mode === 'add';
+    $('drawerTitle').textContent = isAdd ? '添加客户端' : ('编辑客户端 · ' + client.name);
+    $('drawerSubTitle').textContent = isAdd ? '填写后立即写入 Xray 配置并生效' : '保存后立即应用到 Xray 配置与订阅链接';
+    const av = $('drawerAvatar');
+    if (isAdd) {
+      av.className = 'avatar av-violet';
+      av.textContent = '+';
+    } else {
+      const idx = state.clients.findIndex(x => x.id === client.id);
+      av.className = 'avatar ' + avatarClass(idx);
+      av.textContent = initialOf(client.name);
+    }
+    const list = state.inbounds || [];
+    $('cliInbound').innerHTML = list.map(i =>
+      '<option value="' + esc(i.key) + '">' + esc(i.name) + ' (' + i.port + (i.enable ? '' : ' · 已停用') + ')</option>').join('');
+    if (isAdd) {
+      $('cliName').value = '';
+      $('cliAlias').value = '';
+      $('cliGroup').value = '';
+      $('cliDays').value = '0';
+      $('cliQuota').value = '0';
+      $('cliNote').value = '';
+      if (list.length) $('cliInbound').value = (list.find(i => i.enable) || list[0]).key;
+      $('cliExpireHint').textContent = '0 = 永久有效';
+      $('cliQuotaHint').textContent = '0 = 不限流量';
+      $('drawerSubSection').hidden = true;
+      $('cliDelete').hidden = true;
+      $('cliSave').textContent = '添加客户端';
+      drawerInitial = { days: '0', quota: '0' };
+    } else {
+      const c = client;
+      $('cliName').value = c.name || '';
+      $('cliAlias').value = c.alias || '';
+      $('cliGroup').value = c.group_name || '';
+      $('cliInbound').value = c.inbound || '';
+      const days = c.expire_at ? Math.max(1, Math.round((c.expire_at - state.server_time) / 86400)) : 0;
+      const quota = c.quota_bytes > 0 ? +(c.quota_bytes / GI).toFixed(2) : 0;
+      $('cliDays').value = String(days);
+      $('cliQuota').value = String(quota);
+      $('cliNote').value = c.note || '';
+      drawerInitial = { days: String(days), quota: String(quota) };
+      $('cliExpireHint').textContent = c.expire_at
+        ? ('当前到期：' + fmtDate(c.expire_at) + '；改天数会从今天重新计算，0 = 永久')
+        : '当前永久有效；0 = 永久';
+      $('cliQuotaHint').textContent = '当前已用 ' + fmtBytes(c.used_total) +
+        (c.quota_bytes > 0 ? ' / ' + fmtBytes(c.quota_bytes) + '；剩 ' + fmtBytes(Math.max(0, c.quota_bytes - c.used_total)) : '；不限流量') + '；0 = 不限';
+      $('drawerSubUrl').textContent = c.sub_url || '';
+      $('drawerSubUrl').title = c.sub_url || '';
+      $('drawerSubSection').hidden = false;
+      $('cliDelete').hidden = false;
+      $('cliSave').textContent = '保存更改';
+    }
+    $('cliErr').textContent = '';
+    $('cliSave').disabled = false;
+    $('drawerWrap').hidden = false;
+    setTimeout(() => {
+      const f = focusId ? $(focusId) : $('cliName');
+      if (!f) return;
+      f.focus();
+      if (f.select && f.tagName === 'INPUT') f.select();
+    }, 30);
+  }
+
+  function closeDrawer() {
+    $('drawerWrap').hidden = true;
+    drawerMode = null;
+    drawerClientId = null;
+    drawerInitial = null;
+  }
+
+  function drawerClient() {
+    if (!state || !drawerClientId) return null;
+    return state.clients.find(x => x.id === drawerClientId) || null;
+  }
+
+  // ================= 流量统计 =================
+  async function loadTraffic(showErr) {
+    if (trafficLoading) return;
+    if (trafficClient !== 'all' && state && !state.clients.some(c => c.id === trafficClient)) {
+      trafficClient = 'all';
+    }
+    trafficLoading = true;
+    try {
+      const q = '?range=' + encodeURIComponent(trafficRange) + '&client=' + encodeURIComponent(trafficClient);
+      trafficData = await api('/api/traffic' + q);
+      renderTraffic();
+    } catch (e) {
+      if (showErr !== false) toast(e.message, true);
+    }
+    trafficLoading = false;
+  }
+
+  function renderTraffic() {
+    const d = trafficData;
+    if (!d) return;
+    const sel = $('trafficClient');
+    if (state) {
+      const html = ['<option value="all">全部客户</option>'].concat(
+        state.clients.map(c => '<option value="' + esc(c.id) + '">' + esc(c.name) + '</option>')).join('');
+      if (sel.innerHTML !== html) sel.innerHTML = html;
+      if ([...sel.options].some(o => o.value === trafficClient)) sel.value = trafficClient;
+      else { trafficClient = 'all'; sel.value = 'all'; }
+    }
+    [...$('trafficRanges').querySelectorAll('button')].forEach(b => {
+      b.classList.toggle('on', b.dataset.range === trafficRange);
+    });
+    $('trUp').textContent = fmtBytes(d.summary.up);
+    $('trDown').textContent = fmtBytes(d.summary.down);
+    $('trTotal').textContent = fmtBytes(d.summary.total);
+    const clientName = trafficClient === 'all' ? '全部客户' : ((state && (state.clients.find(c => c.id === trafficClient) || {}).name) || '');
+    $('trafficHint').textContent = (RANGE_NAMES[d.range] || d.range) + ' · ' + clientName;
+
+    const pts = d.points || [];
+    const W = 920, H = 240, padL = 64, padR = 12, padT = 12, padB = 28;
+    const plotW = W - padL - padR, plotH = H - padT - padB, baseY = padT + plotH;
+    let maxV = 0;
+    pts.forEach(p => { const v = (p.up || 0) + (p.down || 0); if (v > maxV) maxV = v; });
+    const hasData = maxV > 0;
+    const scaleMax = hasData ? maxV : 1;
+    const svg = [];
+    if (hasData) {
+      svg.push('<svg viewBox="0 0 ' + W + ' ' + H + '" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="流量图表">');
+      for (let g = 0; g <= 4; g++) {
+        const v = scaleMax * g / 4;
+        const y = baseY - plotH * g / 4;
+        svg.push('<line x1="' + padL + '" y1="' + y.toFixed(1) + '" x2="' + (W - padR) + '" y2="' + y.toFixed(1) + '" stroke="rgba(124,142,255,.09)" stroke-width="1"/>');
+        svg.push('<text x="' + (padL - 6) + '" y="' + (y + 4).toFixed(1) + '" fill="#64709a" font-size="11" text-anchor="end">' + esc(fmtBytes(v)) + '</text>');
+      }
+      if (pts.length) {
+        const slot = plotW / pts.length;
+        const barW = Math.max(2, Math.min(42, slot * 0.72));
+        const step = Math.max(1, Math.ceil(pts.length / 10));
+        pts.forEach((p, i) => {
+          const cx = padL + slot * (i + 0.5);
+          const up = p.up || 0, down = p.down || 0, tot = up + down;
+          const upH = up / scaleMax * plotH;
+          const downH = down / scaleMax * plotH;
+          const x = cx - barW / 2;
+          const tip = p.label + '  上行 ' + fmtBytes(up) + '  下行 ' + fmtBytes(down) + '  合计 ' + fmtBytes(tot);
+          if (tot > 0) {
+            svg.push('<g><title>' + esc(tip) + '</title>');
+            if (up > 0) svg.push('<rect x="' + x.toFixed(1) + '" y="' + (baseY - upH).toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + Math.max(0.5, upH).toFixed(1) + '" rx="2" fill="#7c5cff"/>');
+            if (down > 0) svg.push('<rect x="' + x.toFixed(1) + '" y="' + (baseY - upH - downH).toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + Math.max(0.5, downH).toFixed(1) + '" rx="2" fill="#38bdf8"/>');
+            svg.push('</g>');
+          }
+          if (i % step === 0 || i === pts.length - 1) {
+            svg.push('<text x="' + cx.toFixed(1) + '" y="' + (H - 8) + '" fill="#64709a" font-size="11" text-anchor="middle">' + esc(axisLabel(p.label)) + '</text>');
+          }
+        });
+        svg.push('<line x1="' + padL + '" y1="' + baseY + '" x2="' + (W - padR) + '" y2="' + baseY + '" stroke="rgba(124,142,255,.2)" stroke-width="1"/>');
+      }
+      svg.push('</svg>');
+    }
+    $('trafficChart').innerHTML = hasData ? svg.join('') :
+      '<div class="empty-state">该范围内暂无流量记录（历史从本版本部署后开始累计）</div>';
+
+    $('trafficClientsBody').innerHTML = (d.clients || []).map(c =>
+      '<tr><td><b>' + esc(c.name) + '</b></td><td>' + fmtBytes(c.up) + '</td><td>' + fmtBytes(c.down) + '</td>' +
+      '<td>' + fmtBytes(c.total) + '</td><td>' + fmtBytes(c.month_total) + '</td></tr>').join('') ||
+      '<tr><td colspan="5" class="muted" style="text-align:center;padding:16px">暂无客户端</td></tr>';
+
+    const months = (d.monthly || []).slice().reverse();
+    $('trafficMonthlyBody').innerHTML = months.map(m =>
+      '<tr><td>' + esc(m.label) + '</td><td>' + fmtBytes(m.up) + '</td><td>' + fmtBytes(m.down) + '</td><td>' + fmtBytes((m.up || 0) + (m.down || 0)) + '</td></tr>').join('') ||
+      '<tr><td colspan="4" class="muted" style="text-align:center;padding:16px">暂无月度数据</td></tr>';
+  }
+
+  // ================= 日志 =================
+  function parseLogLine(line) {
+    let ts = '', msg = line;
+    const m = line.match(LOG_TS_RE);
+    if (m) { ts = m[1]; msg = m[2]; }
+    let lvl = 'info';
+    if (/\b(error|failed|fatal|panic)\b/i.test(msg) || /\[error\]/i.test(msg)) lvl = 'error';
+    else if (/\bwarning\b|\bdeprecated\b/i.test(msg) || /\[warning\]/i.test(msg)) lvl = 'warn';
+    return { ts, lvl, msg, raw: line };
+  }
+
+  function fmtLogMsg(msg) {
+    let h = esc(msg);
+    h = h.replace(/(accepted (?:tcp|udp):)([^\s\[]+)/g, '$1<span class="host">$2</span>');
+    h = h.replace(/(email:\s*)([A-Za-z0-9_.-]+)/g, '$1<span class="hl">$2</span>');
+    return h;
+  }
+
+  function renderLogs(force) {
+    const x = (state && state.xray) || {};
+    const raw = Array.isArray(x.logs) ? x.logs : [];
+    logsParsed = raw.map(parseLogLine);
+    const total = logsParsed.length;
+    const cnt = { info: 0, warn: 0, error: 0 };
+    logsParsed.forEach(l => { cnt[l.lvl]++; });
+    $('logCntAll').textContent = total;
+    $('logCntInfo').textContent = cnt.info;
+    $('logCntWarn').textContent = cnt.warn;
+    $('logCntError').textContent = cnt.error;
+    $('logLvlSeg').querySelectorAll('button[data-lvl]').forEach(b => b.classList.toggle('on', b.dataset.lvl === logLevel));
+
+    const running = !!x.running;
+    $('logHeaderPulse').className = 'pulse' + (running ? '' : ' bad');
+    $('logLivePill').innerHTML = '<span class="pulse" style="width:6px;height:6px;box-shadow:none' + (running ? '' : ';background:#fb7185') + '"></span>' + (running ? '实时' : '已停止');
+
+    const q = logSearch.toLowerCase();
+    const visible = logsParsed.filter(l =>
+      (logLevel === 'all' || l.lvl === logLevel) &&
+      (!q || l.raw.toLowerCase().includes(q)));
+    logsVisible = visible;
+    const sig = logLevel + '|' + q + '|' + raw.join('\n');
+    const body = $('logTermBody');
+    if (force || sig !== lastLogsSig) {
+      lastLogsSig = sig;
+      const oldTop = body.scrollTop;
+      if (!visible.length) {
+        body.innerHTML = '<div class="log-empty">' + (total ? '没有匹配当前筛选条件的日志行' : '暂无日志') + '</div>';
+      } else {
+        body.innerHTML = visible.map((l, i) =>
+          '<div class="log-line ' + l.lvl + '" title="' + esc(l.raw) + '">' +
+          '<span class="ln">' + (i + 1) + '</span>' +
+          '<span class="ts">' + esc(l.ts || '--:--:--') + '</span>' +
+          '<span class="lvl ' + l.lvl + '">' + LVL_LABEL[l.lvl] + '</span>' +
+          '<span class="msg">' + fmtLogMsg(l.msg) + '</span></div>').join('');
+      }
+      if (logAutoScroll) body.scrollTop = body.scrollHeight;
+      else body.scrollTop = oldTop;
+    }
+    $('logFootInfo').textContent = '显示 ' + visible.length + ' / ' + total + ' 行 · 最后更新 ' + nowTime();
+
+    const maxCnt = Math.max(total, 1);
+    const stats = [['info', 'Info', '#4ade80', cnt.info], ['warn', '警告', '#fbbf24', cnt.warn], ['error', '错误', '#fb7185', cnt.error]];
+    $('logStats').innerHTML = stats.map(([k, nm, color, v]) =>
+      '<div class="lvl-stat"><span class="dot" style="background:' + color + '"></span><span class="nm">' + nm + '</span>' +
+      '<span class="bar-mini"><i style="width:' + (v / maxCnt * 100).toFixed(1) + '%;background:' + color + '"></i></span><b>' + v + '</b></div>').join('');
+
+    const clientNames = ((state && state.clients) || []).map(c => c.name).slice(0, 6);
+    let chips = '<button class="chip-btn ' + (!logSearch && logLevel === 'all' ? 'on' : '') + '" data-qtype="all">全部</button>';
+    clientNames.forEach(n => {
+      chips += '<button class="chip-btn ' + (logLevel === 'all' && q === n.toLowerCase() ? 'on' : '') + '" data-qtype="client" data-q="' + esc(n) + '">' + esc(n) + '</button>';
+    });
+    chips += '<button class="chip-btn ' + (logLevel === 'warn' && !logSearch ? 'on' : '') + '" data-qtype="warn">warning</button>';
+    chips += '<button class="chip-btn ' + (logLevel === 'error' && !logSearch ? 'on' : '') + '" data-qtype="error">error</button>';
+    $('logQuickChips').innerHTML = chips;
+  }
+
+  // ================= Xray 配置 =================
   function setMsg(el, text, cls) {
     el.textContent = text || '';
     el.className = 'cfgmsg grow' + (cls ? ' ' + cls : '');
@@ -763,6 +1786,333 @@
     $('btnSaveGlobal').disabled = false;
   }
 
+  async function loadInbounds() {
+    try {
+      const d = await api('/api/inbounds');
+      $('inboundsText').value = JSON.stringify(d, null, 2);
+      setMsg($('inboundsMsg'), '');
+    } catch (e) { setMsg($('inboundsMsg'), e.message, 'err'); }
+  }
+
+  // ================= 二维码 / 密码弹窗 =================
+  function showQR(c) {
+    $('qrTitle').textContent = '订阅二维码 · ' + c.name;
+    $('qrUrl').textContent = c.sub_url;
+    $('qrBox').innerHTML = '';
+    try {
+      const qr = qrcode(0, 'M');
+      qr.addData(c.sub_url);
+      qr.make();
+      $('qrBox').innerHTML = qr.createSvgTag({ cellSize: 5, margin: 12, scalable: true });
+    } catch (e) {
+      $('qrBox').textContent = '二维码生成失败: ' + e.message;
+    }
+    $('qrLinkBase').href = c.sub_url;
+    $('qrLinkClash').href = c.sub_url_clash || (c.sub_url + (c.sub_url.indexOf('?') >= 0 ? '&' : '?') + 'format=clash');
+    $('qrLinkJson').href = c.sub_url_json || (c.sub_url + (c.sub_url.indexOf('?') >= 0 ? '&' : '?') + 'format=json');
+    $('qrModal').hidden = false;
+  }
+
+  function openPwdModal() {
+    $('pwdOld').value = '';
+    $('pwdNew').value = '';
+    $('pwdNew2').value = '';
+    $('pwdErr').textContent = '';
+    $('pwdSubmit').disabled = false;
+    $('pwdSubmit').textContent = '确认修改';
+    $('pwdModal').hidden = false;
+    setTimeout(() => $('pwdOld').focus(), 30);
+  }
+  function closePwdModal() { $('pwdModal').hidden = true; }
+
+  async function restartXray(btn) {
+    if (!confirm('确定重启 Xray 吗？所有连接会断开约 1 秒。')) return;
+    if (btn) btn.disabled = true;
+    try {
+      await api('/api/xray/restart', { method: 'POST', body: '{}' });
+      toast('Xray 已重启');
+      await refresh();
+    } catch (e) {
+      toast(e.message, true);
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  // ================= 事件绑定 =================
+  $('loginForm').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    $('loginErr').textContent = '';
+    try {
+      await api('/api/login', { method: 'POST', body: JSON.stringify({ username: $('loginUser').value.trim(), password: $('loginPass').value }) });
+      $('loginPass').value = '';
+      await refresh();
+    } catch (e) {
+      $('loginErr').textContent = e.message;
+    }
+  });
+
+  $('btnLogout').addEventListener('click', async () => {
+    try { await api('/api/logout', { method: 'POST', body: '{}' }); } catch (e) {}
+    state = null; homeBase = null; homeChart = null; trafficData = null;
+    showLogin();
+  });
+
+  document.querySelectorAll('.rail-item[data-view]').forEach(b => {
+    b.addEventListener('click', () => switchView(b.dataset.view));
+  });
+
+  // 首页交互
+  $('btnHomeRefresh').addEventListener('click', async () => {
+    await refresh();
+    await loadHomeTraffic(true);
+  });
+  $('btnHomeManage').addEventListener('click', () => switchView('clients'));
+  $('homeGoClients').addEventListener('click', () => switchView('clients'));
+  $('homeNodePanel').addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-act="restart"]');
+    if (b) restartXray(b);
+  });
+  $('homeRanges').addEventListener('click', (ev) => {
+    const b = ev.target.closest('button[data-hrange]');
+    if (!b) return;
+    homeRange = b.dataset.hrange;
+    $('homeRanges').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+    loadHomeTraffic(true);
+  });
+
+  // 密码弹窗
+  $('btnPwd').addEventListener('click', openPwdModal);
+  $('pwdClose').addEventListener('click', closePwdModal);
+  $('pwdCancel').addEventListener('click', closePwdModal);
+  $('pwdModal').addEventListener('click', (ev) => { if (ev.target === $('pwdModal')) closePwdModal(); });
+  $('pwdForm').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const oldP = $('pwdOld').value, newP = $('pwdNew').value, newP2 = $('pwdNew2').value;
+    const err = $('pwdErr');
+    err.textContent = '';
+    if (!oldP) { err.textContent = '请输入原密码'; $('pwdOld').focus(); return; }
+    if (newP.length < 8) { err.textContent = '新密码至少 8 位'; $('pwdNew').focus(); return; }
+    if (newP.length > 128) { err.textContent = '新密码最长 128 位'; $('pwdNew').focus(); return; }
+    if (newP !== newP2) { err.textContent = '两次输入的新密码不一致'; $('pwdNew2').focus(); return; }
+    if (newP === oldP) { err.textContent = '新密码不能与原密码相同'; $('pwdNew').focus(); return; }
+    const btn = $('pwdSubmit');
+    btn.disabled = true; btn.textContent = '提交中…';
+    try {
+      await api('/api/password', { method: 'POST', body: JSON.stringify({ old: oldP, 'new': newP }) });
+      closePwdModal();
+      toast('密码已修改');
+    } catch (e) {
+      err.textContent = e.message || '修改失败';
+    }
+    btn.disabled = false; btn.textContent = '确认修改';
+  });
+
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Escape') return;
+    if (!$('qrModal').hidden) $('qrModal').hidden = true;
+    else if (!$('pwdModal').hidden) closePwdModal();
+    else if (!$('drawerWrap').hidden) closeDrawer();
+  });
+
+  // 客户端配置：设置
+  $('clientSearchInput').addEventListener('input', () => {
+    clientSearch = $('clientSearchInput').value.trim();
+    if (state && currentView === 'clients') renderClients();
+  });
+  $('clientFilters').addEventListener('click', (ev) => {
+    const b = ev.target.closest('button[data-filter]');
+    if (!b) return;
+    clientFilter = b.dataset.filter;
+    if (state && currentView === 'clients') renderClients();
+  });
+  $('subBaseInput').addEventListener('input', () => { subBaseDirty = true; });
+  $('btnSaveSubBase').addEventListener('click', async () => {
+    try {
+      const r = await api('/api/settings', { method: 'POST', body: JSON.stringify({ sub_public_base: $('subBaseInput').value.trim() }) });
+      subBaseDirty = false;
+      toast('已保存，当前订阅前缀: ' + r.sub_base);
+      await refresh();
+    } catch (e) { toast(e.message, true); }
+  });
+  $('nodeHostInput').addEventListener('input', () => { nodeHostDirty = true; });
+  $('btnSaveNodeHost').addEventListener('click', async () => {
+    try {
+      const r = await api('/api/settings', { method: 'POST', body: JSON.stringify({ node_host: $('nodeHostInput').value.trim() }) });
+      nodeHostDirty = false;
+      toast('已保存，当前线路地址: ' + r.node_host_effective);
+      await refresh();
+    } catch (e) { toast(e.message, true); }
+  });
+
+  // 客户端配置：卡片操作
+  $('clientGrid').addEventListener('click', async (ev) => {
+    const btn = ev.target.closest('[data-act]');
+    if (!btn || !state) return;
+    const id = btn.dataset.id, act = btn.dataset.act;
+    const c = state.clients.find(x => x.id === id);
+    if (!c) return;
+    if (act === 'copy') { await copyText(c.sub_url); toast('订阅链接已复制'); return; }
+    if (act === 'qr') { showQR(c); return; }
+    if (act === 'edit') { openDrawer('edit', c, null); return; }
+    if (act === 'alias') { openDrawer('edit', c, 'cliAlias'); return; }
+    if (act === 'group') { openDrawer('edit', c, 'cliGroup'); return; }
+    if (act === 'toggle') {
+      btn.disabled = true;
+      try {
+        await api('/api/clients/' + c.id + '/update', { method: 'POST', body: JSON.stringify({ enable: !c.enable }) });
+        toast(c.enable ? '已停用' : '已启用');
+        await refresh();
+      } catch (e) {
+        if (e.status === 401) showLogin(); else toast(e.message, true);
+        btn.disabled = false;
+      }
+    }
+  });
+  $('btnAddClient').addEventListener('click', () => openDrawer('add', null, null));
+
+  // 抽屉
+  $('drawerClose').addEventListener('click', closeDrawer);
+  $('drawerScrim').addEventListener('click', closeDrawer);
+  $('cliCancel').addEventListener('click', closeDrawer);
+  $('drawerCopySub').addEventListener('click', async () => {
+    const c = drawerClient();
+    if (!c) return;
+    await copyText(c.sub_url);
+    toast('订阅链接已复制');
+  });
+  $('drawerQrBtn').addEventListener('click', () => {
+    const c = drawerClient();
+    if (c) showQR(c);
+  });
+  $('cliSave').addEventListener('click', async () => {
+    const err = $('cliErr');
+    err.textContent = '';
+    const name = $('cliName').value.trim();
+    const alias = $('cliAlias').value.trim();
+    const group = $('cliGroup').value.trim();
+    const inbound = $('cliInbound').value;
+    const note = $('cliNote').value.trim();
+    const daysStr = $('cliDays').value.trim();
+    const quotaStr = $('cliQuota').value.trim();
+    if (!/^[A-Za-z0-9_.-]{1,32}$/.test(name)) { err.textContent = '名称只能包含字母、数字、下划线、点、连字符，最长 32 字符'; $('cliName').focus(); return; }
+    if (alias.length > 40 || group.length > 40) { err.textContent = '别名和分组名最长 40 个字符'; return; }
+    if (!inbound) { err.textContent = '请选择绑定入站'; return; }
+    const days = Number(daysStr), quota = Number(quotaStr);
+    if (daysStr === '' || !isFinite(days) || days < 0) { err.textContent = '有效期天数无效'; $('cliDays').focus(); return; }
+    if (quotaStr === '' || !isFinite(quota) || quota < 0) { err.textContent = '流量上限无效'; $('cliQuota').focus(); return; }
+    const btn = $('cliSave');
+    btn.disabled = true;
+    try {
+      if (drawerMode === 'add') {
+        await api('/api/clients', { method: 'POST', body: JSON.stringify({ name, alias, group_name: group, inbound, expire_days: days, quota_gb: quota, note }) });
+        toast('已添加客户端');
+        closeDrawer();
+        await refresh();
+      } else {
+        const c = drawerClient();
+        if (!c) { closeDrawer(); return; }
+        const payload = {};
+        if (name !== c.name) payload.name = name;
+        if (alias !== (c.alias || '')) payload.alias = alias;
+        if (group !== (c.group_name || '')) payload.group_name = group;
+        if (inbound !== c.inbound) payload.inbound = inbound;
+        if (note !== (c.note || '')) payload.note = note;
+        if (daysStr !== drawerInitial.days) payload.expire_days = days;
+        if (quotaStr !== drawerInitial.quota) payload.quota_gb = quota;
+        if (!Object.keys(payload).length) { toast('没有需要保存的修改'); closeDrawer(); return; }
+        await api('/api/clients/' + c.id + '/update', { method: 'POST', body: JSON.stringify(payload) });
+        toast('已保存');
+        closeDrawer();
+        await refresh();
+      }
+    } catch (e) {
+      if (e.status === 401) showLogin();
+      else err.textContent = e.message || '保存失败';
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  $('cliDelete').addEventListener('click', async () => {
+    const c = drawerClient();
+    if (!c) return;
+    if (!confirm('确定删除客户端「' + c.name + '」吗？此操作不可恢复。')) return;
+    try {
+      await api('/api/clients/' + c.id + '/delete', { method: 'POST', body: '{}' });
+      toast('已删除');
+      closeDrawer();
+      await refresh();
+    } catch (e) {
+      if (e.status === 401) showLogin(); else toast(e.message, true);
+    }
+  });
+
+  // 二维码弹窗
+  $('qrClose').addEventListener('click', () => { $('qrModal').hidden = true; });
+  $('qrModal').addEventListener('click', (ev) => { if (ev.target === $('qrModal')) $('qrModal').hidden = true; });
+
+  // 流量统计
+  $('trafficRanges').addEventListener('click', (ev) => {
+    const btn = ev.target.closest('button[data-range]');
+    if (!btn) return;
+    trafficRange = btn.dataset.range;
+    [...$('trafficRanges').querySelectorAll('button')].forEach(b => b.classList.toggle('on', b === btn));
+    loadTraffic(true);
+  });
+  $('trafficClient').addEventListener('change', () => {
+    trafficClient = $('trafficClient').value || 'all';
+    loadTraffic(true);
+  });
+  $('btnTrafficRefresh').addEventListener('click', () => loadTraffic(true));
+
+  // 日志
+  $('logSearchInput').addEventListener('input', () => {
+    logSearch = $('logSearchInput').value.trim();
+    if (state && currentView === 'logs') renderLogs(true);
+  });
+  $('logLvlSeg').addEventListener('click', (ev) => {
+    const b = ev.target.closest('button[data-lvl]');
+    if (!b) return;
+    logLevel = b.dataset.lvl;
+    if (state && currentView === 'logs') renderLogs(true);
+  });
+  $('logQuickChips').addEventListener('click', (ev) => {
+    const b = ev.target.closest('button[data-qtype]');
+    if (!b) return;
+    const t = b.dataset.qtype;
+    if (t === 'all') { logSearch = ''; logLevel = 'all'; $('logSearchInput').value = ''; }
+    else if (t === 'client') { logSearch = b.dataset.q || ''; logLevel = 'all'; $('logSearchInput').value = logSearch; }
+    else if (t === 'warn' || t === 'error') { logSearch = ''; logLevel = t; $('logSearchInput').value = ''; }
+    if (state && currentView === 'logs') renderLogs(true);
+  });
+  $('logAutoScroll').addEventListener('change', () => {
+    logAutoScroll = $('logAutoScroll').checked;
+    if (logAutoScroll) { const body = $('logTermBody'); body.scrollTop = body.scrollHeight; }
+  });
+  $('btnLogsRefresh').addEventListener('click', async () => {
+    await refresh();
+    if (currentView === 'logs') renderLogs(true);
+  });
+  $('btnLogsCopy').addEventListener('click', async () => {
+    if (!logsVisible.length) { toast('暂无可复制的日志', true); return; }
+    await copyText(logsVisible.map(l => l.raw).join('\n'));
+    toast('已复制 ' + logsVisible.length + ' 行日志');
+  });
+  $('btnLogsDownload').addEventListener('click', () => {
+    if (!logsVisible.length) { toast('暂无可下载的日志', true); return; }
+    const blob = new Blob([logsVisible.map(l => l.raw).join('\n') + '\n'], { type: 'text/plain;charset=utf-8' });
+    const a = document.createElement('a');
+    const d = new Date();
+    const stamp = d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0') + '-' +
+      String(d.getHours()).padStart(2, '0') + String(d.getMinutes()).padStart(2, '0') + String(d.getSeconds()).padStart(2, '0');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'xray-log-' + stamp + '.txt';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    toast('日志已下载');
+  });
+
+  // Xray 配置
   $('btnSaveGlobal').addEventListener('click', saveGlobalConfig);
   $('btnReloadGlobal').addEventListener('click', loadGlobalConfig);
   $('btnResetGlobal').addEventListener('click', async () => {
@@ -774,15 +2124,6 @@
       await refresh();
     } catch (e) { setMsg($('globalConfigMsg'), e.message, 'err'); toast(e.message, true); }
   });
-
-  async function loadInbounds() {
-    try {
-      const d = await api('/api/inbounds');
-      $('inboundsText').value = JSON.stringify(d, null, 2);
-      setMsg($('inboundsMsg'), '');
-    } catch (e) { setMsg($('inboundsMsg'), e.message, 'err'); }
-  }
-
   $('btnReloadInbounds').addEventListener('click', loadInbounds);
   $('btnSaveInbounds').addEventListener('click', async () => {
     let arr;
@@ -803,115 +2144,6 @@
     }
     $('btnSaveInbounds').disabled = false;
   });
-
-  // ---- traffic stats ----
-  const RANGE_NAMES = { '1d': '近 1 天', '3d': '近 3 天', '7d': '近 7 天', '30d': '近 30 天', 'month': '本月', 'months': '按月（近 12 个月）' };
-
-  async function loadTraffic(showErr) {
-    if (trafficLoading) return;
-    if (trafficClient !== 'all' && state && !state.clients.some(c => c.id === trafficClient)) {
-      trafficClient = 'all';
-    }
-    trafficLoading = true;
-    try {
-      const q = '?range=' + encodeURIComponent(trafficRange) + '&client=' + encodeURIComponent(trafficClient);
-      trafficData = await api('/api/traffic' + q);
-      renderTraffic();
-    } catch (e) {
-      if (showErr !== false) toast(e.message, true);
-    }
-    trafficLoading = false;
-  }
-
-  function axisLabel(lbl) {
-    if (/^\d\d-\d\d \d\d:\d\d$/.test(lbl)) return lbl.slice(6);
-    return lbl;
-  }
-
-  function renderTraffic() {
-    const d = trafficData;
-    if (!d) return;
-    const sel = $('trafficClient');
-    if (state) {
-      const html = ['<option value="all">全部客户</option>'].concat(
-        state.clients.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`)).join('');
-      if (sel.innerHTML !== html) sel.innerHTML = html;
-      if ([...sel.options].some(o => o.value === trafficClient)) sel.value = trafficClient;
-      else { trafficClient = 'all'; sel.value = 'all'; }
-    }
-    [...$('trafficRanges').querySelectorAll('button')].forEach(b => {
-      b.classList.toggle('active', b.dataset.range === trafficRange);
-    });
-    $('trUp').textContent = fmtBytes(d.summary.up);
-    $('trDown').textContent = fmtBytes(d.summary.down);
-    $('trTotal').textContent = fmtBytes(d.summary.total);
-    const clientName = trafficClient === 'all' ? '全部客户' : ((state && (state.clients.find(c => c.id === trafficClient) || {}).name) || '');
-    $('trafficHint').textContent = (RANGE_NAMES[d.range] || d.range) + ' · ' + clientName;
-
-    const pts = d.points || [];
-    const W = 920, H = 240, padL = 64, padR = 12, padT = 12, padB = 28;
-    const plotW = W - padL - padR, plotH = H - padT - padB, baseY = padT + plotH;
-    let maxV = 0;
-    pts.forEach(p => { const v = (p.up || 0) + (p.down || 0); if (v > maxV) maxV = v; });
-    const hasData = maxV > 0;
-    const scaleMax = hasData ? maxV : 1;
-    const svg = [];
-    svg.push(`<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="流量图表">`);
-    for (let g = 0; g <= 4; g++) {
-      const v = scaleMax * g / 4;
-      const y = baseY - plotH * g / 4;
-      svg.push(`<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="#2a313c" stroke-width="1"/>`);
-      svg.push(`<text x="${padL - 6}" y="${(y + 4).toFixed(1)}" fill="#8b949e" font-size="11" text-anchor="end">${esc(fmtBytes(v))}</text>`);
-    }
-    if (pts.length) {
-      const slot = plotW / pts.length;
-      const barW = Math.max(2, Math.min(42, slot * 0.72));
-      const step = Math.max(1, Math.ceil(pts.length / 10));
-      pts.forEach((p, i) => {
-        const cx = padL + slot * (i + 0.5);
-        const up = p.up || 0, down = p.down || 0, tot = up + down;
-        const upH = up / scaleMax * plotH;
-        const downH = down / scaleMax * plotH;
-        const x = cx - barW / 2;
-        const tip = `${p.label}  上行 ${fmtBytes(up)}  下行 ${fmtBytes(down)}  合计 ${fmtBytes(tot)}`;
-        if (tot > 0) {
-          svg.push(`<g><title>${esc(tip)}</title>`);
-          if (up > 0) svg.push(`<rect x="${x.toFixed(1)}" y="${(baseY - upH).toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(0.5, upH).toFixed(1)}" fill="#2f81f7"/>`);
-          if (down > 0) svg.push(`<rect x="${x.toFixed(1)}" y="${(baseY - upH - downH).toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(0.5, downH).toFixed(1)}" fill="#d29922"/>`);
-          svg.push('</g>');
-        }
-        if (i % step === 0 || i === pts.length - 1) {
-          svg.push(`<text x="${cx.toFixed(1)}" y="${H - 8}" fill="#8b949e" font-size="11" text-anchor="middle">${esc(axisLabel(p.label))}</text>`);
-        }
-      });
-      svg.push(`<line x1="${padL}" y1="${baseY}" x2="${W - padR}" y2="${baseY}" stroke="#3a424d" stroke-width="1"/>`);
-    }
-    svg.push('</svg>');
-    $('trafficChart').innerHTML = hasData ? svg.join('') :
-      '<div class="muted" style="padding:24px 0;text-align:center">该范围内暂无流量记录（历史从本版本部署后开始累计）</div>';
-
-    $('trafficClientsBody').innerHTML = (d.clients || []).map(c => `<tr>
-      <td><b>${esc(c.name)}</b></td><td>${fmtBytes(c.up)}</td><td>${fmtBytes(c.down)}</td>
-      <td>${fmtBytes(c.total)}</td><td>${fmtBytes(c.month_total)}</td></tr>`).join('') ||
-      '<tr><td colspan="5" class="muted">暂无客户端</td></tr>';
-
-    const months = (d.monthly || []).slice().reverse();
-    $('trafficMonthlyBody').innerHTML = months.map(m => `<tr>
-      <td>${esc(m.label)}</td><td>${fmtBytes(m.up)}</td><td>${fmtBytes(m.down)}</td><td>${fmtBytes((m.up || 0) + (m.down || 0))}</td></tr>`).join('');
-  }
-
-  $('trafficRanges').addEventListener('click', (ev) => {
-    const btn = ev.target.closest('button[data-range]');
-    if (!btn) return;
-    trafficRange = btn.dataset.range;
-    [...$('trafficRanges').querySelectorAll('button')].forEach(b => b.classList.toggle('active', b === btn));
-    loadTraffic(true);
-  });
-  $('trafficClient').addEventListener('change', () => {
-    trafficClient = $('trafficClient').value || 'all';
-    loadTraffic(true);
-  });
-  $('btnTrafficRefresh').addEventListener('click', () => loadTraffic(true));
 
   refresh();
 })();

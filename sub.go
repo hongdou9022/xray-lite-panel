@@ -26,6 +26,46 @@ func subBaseForSettings(s Settings) string {
 	return fmt.Sprintf("http://%s:%s%s", s.PublicHost, subPort, s.SubPath)
 }
 
+// nodeHostForSettings returns the address written into share/subscription links.
+// Settings.NodeHost (e.g. "oc.862863.xyz") takes precedence over PublicHost so
+// clients never have to connect to a bare IP.
+func nodeHostForSettings(s Settings) string {
+	if h := strings.TrimSpace(s.NodeHost); h != "" {
+		return h
+	}
+	return s.PublicHost
+}
+
+// effectiveGroupName is the subscription group name hint for a client.
+func effectiveGroupName(c *Client) string {
+	if g := strings.TrimSpace(c.GroupName); g != "" {
+		return g
+	}
+	return c.Name
+}
+
+// appendQuery appends raw query parameters to a URL that may already have "?".
+func appendQuery(u, extra string) string {
+	if extra == "" {
+		return u
+	}
+	if strings.Contains(u, "?") {
+		return u + "&" + extra
+	}
+	return u + "?" + extra
+}
+
+// subLinkForClient builds the per-client subscription URL. The ?remarks= hint is
+// understood by v2rayN (and similar clients) as the subscription group name.
+func subLinkForClient(s Settings, c *Client) string {
+	u := subBaseForSettings(s) + c.Token
+	if g := effectiveGroupName(c); g != "" {
+		enc := strings.ReplaceAll(url.QueryEscape(g), "+", "%20")
+		u = appendQuery(u, "remarks="+enc)
+	}
+	return u
+}
+
 // subHandler serves subscription links: GET <SubPath><token>[?format=base64|clash|json].
 // Default output is base64-encoded share link(s) (v2rayN-compatible), or 403
 // when the client is disabled / expired / over quota so clients stop refreshing.
@@ -33,7 +73,7 @@ func (p *Panel) subHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p.mu.Lock()
 		sp := p.State.Settings.SubPath
-		host := p.State.Settings.PublicHost
+		host := nodeHostForSettings(p.State.Settings)
 		token := ""
 		if strings.HasPrefix(r.URL.Path, sp) {
 			token = strings.Trim(strings.TrimPrefix(r.URL.Path, sp), "/")

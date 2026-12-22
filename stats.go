@@ -183,6 +183,7 @@ func (p *Panel) pollStats() {
 	now := time.Now().Unix()
 	p.mu.Lock()
 	changed := false
+	deltas := map[string][2]int64{}
 	for _, c := range p.State.Clients {
 		up := m[fmt.Sprintf("user>>>%s>>>traffic>>>uplink", c.Name)]
 		down := m[fmt.Sprintf("user>>>%s>>>traffic>>>downlink", c.Name)]
@@ -200,6 +201,9 @@ func (p *Panel) pollStats() {
 			c.RawUp = up
 			c.RawDown = down
 			changed = true
+			if dUp != 0 || dDown != 0 {
+				deltas[c.ID] = [2]int64{dUp, dDown}
+			}
 		}
 	}
 	stale := activeSignature(p.State, now) != p.activeSig
@@ -208,6 +212,9 @@ func (p *Panel) pollStats() {
 	}
 	p.mu.Unlock()
 
+	if len(deltas) > 0 && p.traffic != nil {
+		p.traffic.AddBatch(now, deltas)
+	}
 	if stale {
 		_ = p.reload("client status changed")
 	}

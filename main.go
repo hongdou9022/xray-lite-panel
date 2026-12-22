@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -53,14 +54,18 @@ func main() {
 	}
 	normalizeSettings(&st.Settings)
 
+	trafficPath := envOr("PANEL_TRAFFIC", filepath.Join(filepath.Dir(*statePath), "traffic_history.json"))
+	traffic := loadTrafficStore(trafficPath)
+
 	p := &Panel{
 		statePath:  *statePath,
 		State:      st,
 		xray:       NewXray(st.Settings.XrayBin, st.Settings.XrayConfig),
+		traffic:    traffic,
 		loginFails: map[string][]time.Time{},
 	}
 
-	log.Printf("xray-lite-panel starting: state=%s xray=%q", *statePath, p.xray.Status().Version)
+	log.Printf("xray-lite-panel starting: state=%s traffic_history=%s xray=%q", *statePath, trafficPath, p.xray.Status().Version)
 	if err := p.reload("startup"); err != nil {
 		log.Fatalf("initial config apply: %v", err)
 	}

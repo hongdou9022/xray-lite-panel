@@ -10,6 +10,9 @@
 - **订阅地址前缀可自定义**：在面板里填写 `https://xrsub.example.com:8443` 这类前缀（例如 Caddy/反代后的地址），所有客户端的订阅链接立即替换为该前缀
 - **二维码 / 分享链接**：客户端列表每行可弹出订阅二维码（内嵌离线二维码库，不依赖外网 CDN），方便手机扫码导入
 - **每客户流量统计**：上下行分开统计并展示（↑ 上行 / ↓ 下行 / 总量 / 上限 / 使用比例）
+- **流量历史图表**：按客户端 / 全部客户查看 1 天、3 天、7 天、30 天、本月、按月（近 12 个月）的上下行堆叠柱状图与汇总表；历史持久化到 `/etc/xray/traffic_history.json`（每小时/每天/每月分桶，从升级后开始累计）
+- **订阅分组名可改**：每个客户端可设置分组名（默认=客户端名称），订阅链接自动附带 `?remarks=<分组名>`，v2rayN 等客户端导入订阅时直接以该名称建分组
+- **线路地址可替换**：可设置节点地址（如 `oc.862863.xyz`），订阅 / 分享链接（base64、Clash、JSON、二维码）统一使用该域名而不是裸 IP
 - **Xray 配置页**：网页里直接编辑 `log / dns / routing / outbounds` 全局 JSON 段，以及入站定义 JSON（Reality 参数、sockopt、端口、share 分享参数等）；保存前自动 `xray -test` 校验，失败自动回滚
 - 生成 Xray `config.json` → `xray -test` 校验 → 重启子进程（约 0.3–0.5 秒）；校验失败不会破坏现有配置
 - 通过 Xray 官方 **StatsService gRPC**（`127.0.0.1:62789`，纯 protobuf 手工编解码，不依赖 xray-core Go 模块）统计每个客户端的上下行流量
@@ -158,7 +161,8 @@ docker run --rm --entrypoint /app/panel ghcr.io/hongdou9022/xray-lite-panel:late
 | POST | `/api/xray/restart` | 重启 Xray 子进程 |
 | POST | `/api/password` | `{old,new}` 修改密码（同时轮换 Session 密钥） |
 | GET | `/api/config` | 查看当前生成的 Xray 配置（含敏感信息，仅管理员） |
-| GET/POST | `/api/settings` | `{sub_public_base}` 订阅地址前缀（如 `https://xrsub.example.com:8443`，留空恢复默认） |
+| GET/POST | `/api/settings` | `{sub_public_base}` 订阅地址前缀（如 `https://xrsub.example.com:8443`，留空恢复默认）；`{node_host}` 订阅/分享链接里的线路地址域名（留空 = 公网 IP） |
+| GET | `/api/traffic?range=1d\|3d\|7d\|30d\|month\|months&client=all\|<id>` | 流量历史曲线数据、范围内汇总、各客户端汇总与近 12 个月月度统计 |
 | GET/POST | `/api/global-config` | 编辑 `log / dns / routing / outbounds` 原始 JSON 段；POST `{reset:true}` 恢复默认 |
 | GET/POST | `/api/inbounds` | 读取 / 替换入站定义 JSON 数组（Reality 参数、sockopt、share 等） |
 | GET | `/qrcode.js` | 面板内嵌的离线二维码生成库 |

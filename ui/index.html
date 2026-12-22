@@ -78,6 +78,17 @@
   .cfgmsg { margin-top: 8px; font-size: 12px; color: var(--muted); min-height: 18px; }
   .cfgmsg.err { color: var(--red); }
   .cfgmsg.ok { color: var(--green); }
+  /* traffic stats */
+  .rangebtns { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+  .rangebtns button { padding: 4px 10px; font-size: 13px; }
+  .rangebtns button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .statcards { margin-top: 12px; }
+  .statcard { flex: 1; min-width: 130px; background: #0d1117; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
+  .statcard b { font-size: 18px; display: block; margin-top: 2px; }
+  .chartwrap { margin-top: 12px; overflow-x: auto; }
+  .chartwrap svg { width: 100%; height: auto; display: block; min-width: 560px; }
+  .legend { display: inline-flex; gap: 14px; align-items: center; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
 </style>
 </head>
 <body>
@@ -98,6 +109,7 @@
     <span class="muted" id="verText"></span>
     <span class="tabs">
       <button id="tabClients" class="active">客户端</button>
+      <button id="tabTraffic">流量统计</button>
       <button id="tabConfig">Xray 配置</button>
     </span>
     <span class="spacer"></span>
@@ -125,12 +137,22 @@
         只填 <code>http(s)://host[:port]</code>，不要带 <code>/sub/</code>；实际订阅链接 = 前缀 + <code id="subPathTip">/sub/</code> + 客户端 token。保存后所有客户端的订阅链接立即更新。
         <div id="subBaseEffective" style="margin-top:4px"></div>
       </div>
+      <h2 style="margin-top:16px">线路地址（节点地址）</h2>
+      <div class="row">
+        <input id="nodeHostInput" class="grow" placeholder="例如 oc.862863.xyz（留空 = 使用公网 IP）">
+        <button id="btnSaveNodeHost" class="primary">保存</button>
+      </div>
+      <div class="muted small" style="margin-top:6px">
+        只影响订阅 / 分享链接里节点（线路）的服务器地址，填纯域名或 IP，不要带 <code>http://</code>、端口和路径。
+        <div id="nodeHostEffective" style="margin-top:4px"></div>
+      </div>
     </div>
 
     <div class="card">
       <h2>添加客户端</h2>
       <form class="addform" id="addForm">
         <input id="fName" placeholder="名称（英文/数字）" maxlength="32" required>
+        <input id="fGroup" placeholder="分组名（可选，默认=名称）" maxlength="40">
         <select id="fInbound"></select>
         <input id="fDays" type="number" min="0" step="1" placeholder="有效期天数（0=永久）">
         <input id="fQuota" type="number" min="0" step="0.1" placeholder="流量上限 GB（0=不限）">
@@ -156,6 +178,57 @@
         <summary>Xray 日志（最近 200 行）</summary>
         <pre class="logs" id="logsBox">暂无日志</pre>
       </details>
+    </div>
+  </div>
+
+  <!-- ========== 流量统计视图 ========== -->
+  <div id="trafficView" hidden>
+    <div class="card">
+      <h2>流量统计</h2>
+      <div class="row">
+        <div class="rangebtns" id="trafficRanges">
+          <button data-range="1d" class="active">1 天</button>
+          <button data-range="3d">3 天</button>
+          <button data-range="7d">7 天</button>
+          <button data-range="30d">30 天</button>
+          <button data-range="month">本月</button>
+          <button data-range="months">按月</button>
+        </div>
+        <span class="spacer grow"></span>
+        <select id="trafficClient"></select>
+        <button id="btnTrafficRefresh">刷新</button>
+      </div>
+      <div class="row statcards">
+        <div class="statcard"><span class="muted small">上行</span><b id="trUp">-</b></div>
+        <div class="statcard"><span class="muted small">下行</span><b id="trDown">-</b></div>
+        <div class="statcard"><span class="muted small">合计</span><b id="trTotal">-</b></div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <span class="legend"><span><i style="background:#2f81f7"></i>上行</span><span><i style="background:#d29922"></i>下行</span></span>
+        <span class="muted small" id="trafficHint"></span>
+      </div>
+      <div class="chartwrap" id="trafficChart"></div>
+      <div class="muted small" style="margin-top:6px">流量历史从本版本部署后开始累计，每 20 秒采样一次；鼠标悬停柱条可看具体时段数值。</div>
+    </div>
+
+    <div class="card" id="trafficClientsCard">
+      <h2>各客户端（当前范围）</h2>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>客户端</th><th>上行</th><th>下行</th><th>合计</th><th>本月累计</th></tr></thead>
+          <tbody id="trafficClientsBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>每月统计（近 12 个月）</h2>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>月份</th><th>上行</th><th>下行</th><th>合计</th></tr></thead>
+          <tbody id="trafficMonthlyBody"></tbody>
+        </table>
+      </div>
     </div>
   </div>
 
@@ -220,6 +293,11 @@
   let refreshTimer = null;
   let currentView = 'clients';
   let subBaseDirty = false;
+  let nodeHostDirty = false;
+  let trafficRange = '1d';
+  let trafficClient = 'all';
+  let trafficData = null;
+  let trafficLoading = false;
 
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -293,12 +371,15 @@
     currentView = v;
     $('clientsView').hidden = v !== 'clients';
     $('configView').hidden = v !== 'config';
+    $('trafficView').hidden = v !== 'traffic';
     $('tabClients').classList.toggle('active', v === 'clients');
     $('tabConfig').classList.toggle('active', v === 'config');
+    $('tabTraffic').classList.toggle('active', v === 'traffic');
     if (v === 'config') {
       loadGlobalConfig();
       loadInbounds();
     }
+    if (v === 'traffic') loadTraffic(true);
   }
 
   function render() {
@@ -316,6 +397,9 @@
     if (!subBaseDirty) $('subBaseInput').value = d.settings.sub_public_base || '';
     $('subPathTip').textContent = d.settings.sub_path || '/sub/';
     $('subBaseEffective').textContent = '当前生效的订阅前缀：' + d.settings.sub_base;
+    if (!nodeHostDirty) $('nodeHostInput').value = d.settings.node_host || '';
+    $('nodeHostEffective').textContent = '当前生效的线路地址：' + d.settings.node_host_effective +
+      (d.settings.node_host ? '' : '（未设置域名，正在使用公网 IP）');
 
     // inbound select
     const sel = $('fInbound');
@@ -331,7 +415,9 @@
       const quota = c.quota_bytes > 0 ? fmtBytes(c.quota_bytes) : '不限';
       const pct = c.quota_bytes > 0 ? Math.min(100, Math.round(c.used_total / c.quota_bytes * 100)) + '%' : '';
       return `<tr data-id="${esc(c.id)}">
-        <td><b>${esc(c.name)}</b>${c.note ? `<div class="muted small">${esc(c.note)}</div>` : ''}</td>
+        <td><b>${esc(c.name)}</b>
+            <div class="muted small">分组：${esc(c.group_effective || c.name)}</div>
+            ${c.note ? `<div class="muted small">${esc(c.note)}</div>` : ''}</td>
         <td>${esc(c.inbound_name)}</td>
         <td><span class="badge ${esc(c.status)}">${statusText[c.status] || c.status}</span></td>
         <td>${fmtExpire(c.expire_at, now)}</td>
@@ -342,6 +428,7 @@
             <button data-act="qr" data-id="${esc(c.id)}">二维码</button></td>
         <td><div class="actions">
           <button data-act="toggle" data-id="${esc(c.id)}">${c.enable ? '停用' : '启用'}</button>
+          <button data-act="group" data-id="${esc(c.id)}">改分组名</button>
           <button data-act="renew" data-id="${esc(c.id)}">改有效期</button>
           <button data-act="quota" data-id="${esc(c.id)}">改流量上限</button>
           <button data-act="del" class="danger" data-id="${esc(c.id)}">删除</button>
@@ -352,6 +439,8 @@
 
     const logs = x.logs && x.logs.length ? x.logs.slice(-200).join('\n') : '暂无日志';
     $('logsBox').textContent = logs;
+
+    if (currentView === 'traffic' && state) loadTraffic(false);
   }
 
   async function refresh() {
@@ -408,6 +497,7 @@
   // ---- tabs ----
   $('tabClients').addEventListener('click', () => switchView('clients'));
   $('tabConfig').addEventListener('click', () => switchView('config'));
+  $('tabTraffic').addEventListener('click', () => switchView('traffic'));
 
   // ---- subscription base setting ----
   $('subBaseInput').addEventListener('input', () => { subBaseDirty = true; });
@@ -420,11 +510,23 @@
     } catch (e) { toast(e.message, true); }
   });
 
+  // ---- node host (线路地址) setting ----
+  $('nodeHostInput').addEventListener('input', () => { nodeHostDirty = true; });
+  $('btnSaveNodeHost').addEventListener('click', async () => {
+    try {
+      const r = await api('/api/settings', { method: 'POST', body: JSON.stringify({ node_host: $('nodeHostInput').value.trim() }) });
+      nodeHostDirty = false;
+      toast('已保存，当前线路地址: ' + r.node_host_effective);
+      await refresh();
+    } catch (e) { toast(e.message, true); }
+  });
+
   // ---- add client ----
   $('addForm').addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const body = {
       name: $('fName').value.trim(),
+      group_name: $('fGroup').value.trim(),
       inbound: $('fInbound').value,
       expire_days: parseFloat($('fDays').value) || 0,
       quota_gb: parseFloat($('fQuota').value) || 0,
@@ -432,7 +534,7 @@
     if (!body.name) { toast('请填写名称', true); return; }
     try {
       await api('/api/clients', { method: 'POST', body: JSON.stringify(body) });
-      $('fName').value = ''; $('fDays').value = ''; $('fQuota').value = '';
+      $('fName').value = ''; $('fGroup').value = ''; $('fDays').value = ''; $('fQuota').value = '';
       toast('已添加');
       await refresh();
     } catch (e) { toast(e.message, true); }
@@ -452,8 +554,8 @@
       $('qrBox').textContent = '二维码生成失败: ' + e.message;
     }
     $('qrLinkBase').href = c.sub_url;
-    $('qrLinkClash').href = c.sub_url + '?format=clash';
-    $('qrLinkJson').href = c.sub_url + '?format=json';
+    $('qrLinkClash').href = c.sub_url_clash || (c.sub_url + (c.sub_url.indexOf('?') >= 0 ? '&' : '?') + 'format=clash');
+    $('qrLinkJson').href = c.sub_url_json || (c.sub_url + (c.sub_url.indexOf('?') >= 0 ? '&' : '?') + 'format=json');
     $('qrModal').hidden = false;
   }
   $('qrClose').addEventListener('click', () => { $('qrModal').hidden = true; });
@@ -483,6 +585,12 @@
       if (act === 'toggle') {
         await api('/api/clients/' + id + '/update', { method: 'POST', body: JSON.stringify({ enable: !c.enable }) });
         toast(c.enable ? '已停用' : '已启用');
+      } else if (act === 'group') {
+        const curGroup = c.group_effective || c.name;
+        const v = prompt('订阅分组名（v2rayN 导入订阅时显示的分组名；留空 = 使用客户端名称）', curGroup);
+        if (v === null) return;
+        await api('/api/clients/' + id + '/update', { method: 'POST', body: JSON.stringify({ group_name: v.trim() }) });
+        toast('分组名已更新，请重新复制订阅链接导入');
       } else if (act === 'renew') {
         const curDays = c.expire_at ? Math.max(1, Math.round((c.expire_at - state.server_time) / 86400)) : 0;
         const v = prompt('有效天数（从今天起算，0 = 永久）', String(curDays || 30));
@@ -587,6 +695,115 @@
     }
     $('btnSaveInbounds').disabled = false;
   });
+
+  // ---- traffic stats ----
+  const RANGE_NAMES = { '1d': '近 1 天', '3d': '近 3 天', '7d': '近 7 天', '30d': '近 30 天', 'month': '本月', 'months': '按月（近 12 个月）' };
+
+  async function loadTraffic(showErr) {
+    if (trafficLoading) return;
+    if (trafficClient !== 'all' && state && !state.clients.some(c => c.id === trafficClient)) {
+      trafficClient = 'all';
+    }
+    trafficLoading = true;
+    try {
+      const q = '?range=' + encodeURIComponent(trafficRange) + '&client=' + encodeURIComponent(trafficClient);
+      trafficData = await api('/api/traffic' + q);
+      renderTraffic();
+    } catch (e) {
+      if (showErr !== false) toast(e.message, true);
+    }
+    trafficLoading = false;
+  }
+
+  function axisLabel(lbl) {
+    if (/^\d\d-\d\d \d\d:\d\d$/.test(lbl)) return lbl.slice(6);
+    return lbl;
+  }
+
+  function renderTraffic() {
+    const d = trafficData;
+    if (!d) return;
+    const sel = $('trafficClient');
+    if (state) {
+      const html = ['<option value="all">全部客户</option>'].concat(
+        state.clients.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`)).join('');
+      if (sel.innerHTML !== html) sel.innerHTML = html;
+      if ([...sel.options].some(o => o.value === trafficClient)) sel.value = trafficClient;
+      else { trafficClient = 'all'; sel.value = 'all'; }
+    }
+    [...$('trafficRanges').querySelectorAll('button')].forEach(b => {
+      b.classList.toggle('active', b.dataset.range === trafficRange);
+    });
+    $('trUp').textContent = fmtBytes(d.summary.up);
+    $('trDown').textContent = fmtBytes(d.summary.down);
+    $('trTotal').textContent = fmtBytes(d.summary.total);
+    const clientName = trafficClient === 'all' ? '全部客户' : ((state && (state.clients.find(c => c.id === trafficClient) || {}).name) || '');
+    $('trafficHint').textContent = (RANGE_NAMES[d.range] || d.range) + ' · ' + clientName;
+
+    const pts = d.points || [];
+    const W = 920, H = 240, padL = 64, padR = 12, padT = 12, padB = 28;
+    const plotW = W - padL - padR, plotH = H - padT - padB, baseY = padT + plotH;
+    let maxV = 0;
+    pts.forEach(p => { const v = (p.up || 0) + (p.down || 0); if (v > maxV) maxV = v; });
+    const hasData = maxV > 0;
+    const scaleMax = hasData ? maxV : 1;
+    const svg = [];
+    svg.push(`<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="流量图表">`);
+    for (let g = 0; g <= 4; g++) {
+      const v = scaleMax * g / 4;
+      const y = baseY - plotH * g / 4;
+      svg.push(`<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="#2a313c" stroke-width="1"/>`);
+      svg.push(`<text x="${padL - 6}" y="${(y + 4).toFixed(1)}" fill="#8b949e" font-size="11" text-anchor="end">${esc(fmtBytes(v))}</text>`);
+    }
+    if (pts.length) {
+      const slot = plotW / pts.length;
+      const barW = Math.max(2, Math.min(42, slot * 0.72));
+      const step = Math.max(1, Math.ceil(pts.length / 10));
+      pts.forEach((p, i) => {
+        const cx = padL + slot * (i + 0.5);
+        const up = p.up || 0, down = p.down || 0, tot = up + down;
+        const upH = up / scaleMax * plotH;
+        const downH = down / scaleMax * plotH;
+        const x = cx - barW / 2;
+        const tip = `${p.label}  上行 ${fmtBytes(up)}  下行 ${fmtBytes(down)}  合计 ${fmtBytes(tot)}`;
+        if (tot > 0) {
+          svg.push(`<g><title>${esc(tip)}</title>`);
+          if (up > 0) svg.push(`<rect x="${x.toFixed(1)}" y="${(baseY - upH).toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(0.5, upH).toFixed(1)}" fill="#2f81f7"/>`);
+          if (down > 0) svg.push(`<rect x="${x.toFixed(1)}" y="${(baseY - upH - downH).toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(0.5, downH).toFixed(1)}" fill="#d29922"/>`);
+          svg.push('</g>');
+        }
+        if (i % step === 0 || i === pts.length - 1) {
+          svg.push(`<text x="${cx.toFixed(1)}" y="${H - 8}" fill="#8b949e" font-size="11" text-anchor="middle">${esc(axisLabel(p.label))}</text>`);
+        }
+      });
+      svg.push(`<line x1="${padL}" y1="${baseY}" x2="${W - padR}" y2="${baseY}" stroke="#3a424d" stroke-width="1"/>`);
+    }
+    svg.push('</svg>');
+    $('trafficChart').innerHTML = hasData ? svg.join('') :
+      '<div class="muted" style="padding:24px 0;text-align:center">该范围内暂无流量记录（历史从本版本部署后开始累计）</div>';
+
+    $('trafficClientsBody').innerHTML = (d.clients || []).map(c => `<tr>
+      <td><b>${esc(c.name)}</b></td><td>${fmtBytes(c.up)}</td><td>${fmtBytes(c.down)}</td>
+      <td>${fmtBytes(c.total)}</td><td>${fmtBytes(c.month_total)}</td></tr>`).join('') ||
+      '<tr><td colspan="5" class="muted">暂无客户端</td></tr>';
+
+    const months = (d.monthly || []).slice().reverse();
+    $('trafficMonthlyBody').innerHTML = months.map(m => `<tr>
+      <td>${esc(m.label)}</td><td>${fmtBytes(m.up)}</td><td>${fmtBytes(m.down)}</td><td>${fmtBytes((m.up || 0) + (m.down || 0))}</td></tr>`).join('');
+  }
+
+  $('trafficRanges').addEventListener('click', (ev) => {
+    const btn = ev.target.closest('button[data-range]');
+    if (!btn) return;
+    trafficRange = btn.dataset.range;
+    [...$('trafficRanges').querySelectorAll('button')].forEach(b => b.classList.toggle('active', b === btn));
+    loadTraffic(true);
+  });
+  $('trafficClient').addEventListener('change', () => {
+    trafficClient = $('trafficClient').value || 'all';
+    loadTraffic(true);
+  });
+  $('btnTrafficRefresh').addEventListener('click', () => loadTraffic(true));
 
   refresh();
 })();

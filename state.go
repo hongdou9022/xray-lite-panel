@@ -25,9 +25,12 @@ type Settings struct {
 	// subscription links, e.g. "https://xrsub.example.com:8443". Empty means
 	// "http://<PublicHost>:<SubListen port>".
 	SubPublicBase string `json:"sub_public_base,omitempty"`
-	XrayBin       string `json:"xray_bin"`
-	XrayConfig    string `json:"xray_config"`
-	APIPort       int    `json:"api_port"`
+	// NodeHost overrides the address placed inside subscription/share links
+	// (e.g. "oc.862863.xyz"). Empty means use PublicHost (usually the IP).
+	NodeHost   string `json:"node_host,omitempty"`
+	XrayBin    string `json:"xray_bin"`
+	XrayConfig string `json:"xray_config"`
+	APIPort    int    `json:"api_port"`
 }
 
 // ShareInfo holds the client-side parameters used to build share links.
@@ -70,8 +73,11 @@ type Client struct {
 	UsedDown   int64  `json:"used_down"`
 	RawUp      int64  `json:"raw_up"`   // last raw counter read from Xray
 	RawDown    int64  `json:"raw_down"` // last raw counter read from Xray
-	Note       string `json:"note,omitempty"`
-	CreatedAt  int64  `json:"created_at"`
+	// GroupName is the subscription group name hint (URL ?remarks=). Empty
+	// means "use the client name".
+	GroupName string `json:"group_name,omitempty"`
+	Note      string `json:"note,omitempty"`
+	CreatedAt int64  `json:"created_at"`
 }
 
 // Status returns one of: active, disabled, expired, quota.
@@ -111,6 +117,7 @@ type Panel struct {
 	statePath  string
 	State      *State
 	xray       *Xray
+	traffic    *TrafficStore
 	activeSig  string
 	loginMu    sync.Mutex
 	loginFails map[string][]time.Time

@@ -1,0 +1,339 @@
+package main
+
+import (
+	"encoding/json"
+	"log"
+	"net/http"
+	"os"
+	"strings"
+	"sync"
+	"time"
+)
+
+// TrafficBucket is one aggregated traffic bucket (bytes).
+type TrafficBucket struct {
+	Up   int64 `json:"up"`
+	Down int64 `json:"down"`
+}
+
+// ClientTraffic holds one client's history in three resolutions, keyed by
+// local-time strings that sort lexicographically:
+//   - Hourly:  "2006-01-02T15"  (kept ~62 days)
+//   - Daily:   "2006-01-02"     (kept ~400 days)
+//   - Monthly: "2006-01"        (kept ~24 months)
+type ClientTraffic struct {
+	Hourly  map[string]*TrafficBucket `json:"hourly,omitempty"`
+	Daily   map[string]*TrafficBucket `json:"daily,omitempty"`
+	Monthly map[string]*TrafficBucket `json:"monthly,omitempty"`
+}
+
+type trafficFile struct {
+	Version int                       `json:"version"`
+	Clients map[string]*ClientTraffic `json:"clients"`
+}
+
+// TrafficStore persists per-client traffic history to a JSON file next to
+// panel.json (so it lives in the same mounted Docker volume).
+type TrafficStore struct {
+	mu   sync.Mutex
+	path string
+	data trafficFile
+}
+
+// TrafficSeriesPoint is one point of a chart series.
+type TrafficSeriesPoint struct {
+	T     int64  `json:"t"`     // bucket start (unix seconds, local time)
+	Label string `json:"label"` // human label, e.g. "12-22 15:00" / "12-22" / "2026-12"
+	Up    int64  `json:"up"`
+	Down  int64  `json:"down"`
+}
+
+func loadTrafficStore(path string) *TrafficStore {
+	ts := &TrafficStore{path: path, data: trafficFile{Version: 1, Clients: map[string]*ClientTraffic{}}}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return ts
+	}
+	var d trafficFile
+	if err := json.Unmarshal(b, &d); err != nil {
+		log.Printf("traffic history %s: bad JSON, starting fresh: %v", path, err)
+		return ts
+	}
+	if d.Clients == nil {
+		d.Clients = map[string]*ClientTraffic{}
+	}
+	ts.data = d
+	return ts
+}
+
+func addTrafficBucket(m *map[string]*TrafficBucket, key string, up, down int64) {
+	if *m == nil {
+		*m = map[string]*TrafficBucket{}
+	}
+	b := (*m)[key]
+	if b == nil {
+		b = &TrafficBucket{}
+		(*m)[key] = b
+	}
+	b.Up += up
+	b.Down += down
+}
+
+// addUnlockedPoint is a helper used inside locked sections.
+func (t *TrafficStore) addPointLocked(clientID string, tm time.Time, up, down int64) {
+	ct := t.data.Clients[clientID]
+	if ct == nil {
+		ct = &ClientTraffic{}
+		t.data.Clients[clientID] = ct
+	}
+	if up != 0 || down != 0 {
+		addTrafficBucket(&ct.Hourly, tm.Format("2006-01-02T15"), up, down)
+		addTrafficBucket(&ct.Daily, tm.Format("2006-01-02"), up, down)
+		addTrafficBucket(&ct.Monthly, tm.Format("2006-01"), up, down)
+	}
+}
+
+// AddBatch records per-client byte deltas (map clientID -> {up, down}) and
+// persists the history file.
+func (t *TrafficStore) AddBatch(now int64, deltas map[string][2]int64) {
+	if t == nil || len(deltas) == 0 {
+		return
+	}
+	tm := time.Unix(now, 0).In(time.Local)
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for id, d := range deltas {
+		if d[0] == 0 && d[1] == 0 {
+			continue
+		}
+		t.addPointLocked(id, tm, d[0], d[1])
+	}
+	t.pruneLocked(tm)
+	t.saveLocked()
+}
+
+func (t *TrafficStore) pruneLocked(now time.Time) {
+	hourCut := now.Add(-62 * 24 * time.Hour).Format("2006-01-02T15")
+	dayCut := now.AddDate(0, 0, -400).Format("2006-01-02")
+	monthCut := now.AddDate(0, -24, 0).Format("2006-01")
+	for _, ct := range t.data.Clients {
+		if ct == nil {
+			continue
+		}
+		for k := range ct.Hourly {
+			if k < hourCut {
+				delete(ct.Hourly, k)
+			}
+		}
+		for k := range ct.Daily {
+			if k < dayCut {
+				delete(ct.Daily, k)
+			}
+		}
+		for k := range ct.Monthly {
+			if k < monthCut {
+				delete(ct.Monthly, k)
+			}
+		}
+	}
+}
+
+func (t *TrafficStore) saveLocked() {
+	if t.path == "" {
+		return
+	}
+	b, err := json.MarshalIndent(&t.data, "", "  ")
+	if err != nil {
+		return
+	}
+	tmp := t.path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0600); err != nil {
+		log.Printf("traffic history: write %s: %v", tmp, err)
+		return
+	}
+	if err := os.Rename(tmp, t.path); err != nil {
+		log.Printf("traffic history: rename %s: %v", t.path, err)
+	}
+}
+
+func localHourStart(t time.Time) time.Time {
+	return time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), 0, 0, 0, t.Location())
+}
+
+func localDayStart(t time.Time) time.Time {
+	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, t.Location())
+}
+
+func localMonthStart(t time.Time) time.Time {
+	return time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, t.Location())
+}
+
+// Query aggregates history for the given client IDs over a range:
+//
+//	1d     - last 24 hours, hourly buckets
+//	3d     - last 72 hours, hourly buckets
+//	7d     - last 7 days, daily buckets
+//	30d    - last 30 days, daily buckets
+//	month  - current calendar month to date, daily buckets
+//	months - last 12 calendar months, monthly buckets
+func (t *TrafficStore) Query(clientIDs []string, rangeKey string, now time.Time) ([]TrafficSeriesPoint, TrafficBucket) {
+	now = now.In(time.Local)
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	sum := func(kind string, key string) (int64, int64) {
+		var up, down int64
+		for _, id := range clientIDs {
+			ct := t.data.Clients[id]
+			if ct == nil {
+				continue
+			}
+			var m map[string]*TrafficBucket
+			switch kind {
+			case "hour":
+				m = ct.Hourly
+			case "day":
+				m = ct.Daily
+			case "month":
+				m = ct.Monthly
+			}
+			if m == nil {
+				continue
+			}
+			if b := m[key]; b != nil {
+				up += b.Up
+				down += b.Down
+			}
+		}
+		return up, down
+	}
+
+	points := make([]TrafficSeriesPoint, 0, 72)
+	var total TrafficBucket
+	appendPoint := func(ts time.Time, key, label, kind string) {
+		up, down := sum(kind, key)
+		points = append(points, TrafficSeriesPoint{T: ts.Unix(), Label: label, Up: up, Down: down})
+		total.Up += up
+		total.Down += down
+	}
+
+	switch rangeKey {
+	case "3d":
+		start := localHourStart(now).Add(-71 * time.Hour)
+		for i := 0; i < 72; i++ {
+			ts := start.Add(time.Duration(i) * time.Hour)
+			appendPoint(ts, ts.Format("2006-01-02T15"), ts.Format("01-02 15:00"), "hour")
+		}
+	case "7d":
+		start := localDayStart(now).AddDate(0, 0, -6)
+		for i := 0; i < 7; i++ {
+			ts := start.AddDate(0, 0, i)
+			appendPoint(ts, ts.Format("2006-01-02"), ts.Format("01-02"), "day")
+		}
+	case "30d":
+		start := localDayStart(now).AddDate(0, 0, -29)
+		for i := 0; i < 30; i++ {
+			ts := start.AddDate(0, 0, i)
+			appendPoint(ts, ts.Format("2006-01-02"), ts.Format("01-02"), "day")
+		}
+	case "month":
+		start := localMonthStart(now)
+		days := localDayStart(now).Day()
+		for i := 0; i < days; i++ {
+			ts := start.AddDate(0, 0, i)
+			appendPoint(ts, ts.Format("2006-01-02"), ts.Format("01-02"), "day")
+		}
+	case "months":
+		start := localMonthStart(now).AddDate(0, -11, 0)
+		for i := 0; i < 12; i++ {
+			ts := start.AddDate(0, i, 0)
+			appendPoint(ts, ts.Format("2006-01"), ts.Format("2006-01"), "month")
+		}
+	default: // "1d"
+		rangeKey = "1d"
+		start := localHourStart(now).Add(-23 * time.Hour)
+		for i := 0; i < 24; i++ {
+			ts := start.Add(time.Duration(i) * time.Hour)
+			appendPoint(ts, ts.Format("2006-01-02T15"), ts.Format("01-02 15:00"), "hour")
+		}
+	}
+	return points, total
+}
+
+// handleTraffic serves GET /api/traffic?range=1d|3d|7d|30d|month|months&client=all|<id>.
+func (p *Panel) handleTraffic(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if p.traffic == nil {
+		writeErr(w, http.StatusInternalServerError, "流量统计未启用")
+		return
+	}
+	q := r.URL.Query()
+	rangeKey := strings.ToLower(strings.TrimSpace(q.Get("range")))
+	switch rangeKey {
+	case "1d", "3d", "7d", "30d", "month", "months":
+	default:
+		rangeKey = "1d"
+	}
+	clientParam := q.Get("client")
+	if clientParam == "" {
+		clientParam = "all"
+	}
+
+	now := time.Now()
+	type clientInfo struct{ id, name string }
+	p.mu.Lock()
+	clients := make([]clientInfo, 0, len(p.State.Clients))
+	for _, c := range p.State.Clients {
+		clients = append(clients, clientInfo{c.ID, c.Name})
+	}
+	p.mu.Unlock()
+
+	ids := make([]string, 0, len(clients))
+	if clientParam == "all" {
+		for _, c := range clients {
+			ids = append(ids, c.id)
+		}
+	} else {
+		found := false
+		for _, c := range clients {
+			if c.id == clientParam {
+				found = true
+				break
+			}
+		}
+		if !found {
+			writeErr(w, http.StatusBadRequest, "客户端不存在")
+			return
+		}
+		ids = []string{clientParam}
+	}
+
+	points, total := p.traffic.Query(ids, rangeKey, now)
+	monthly, _ := p.traffic.Query(ids, "months", now)
+
+	rows := make([]map[string]any, 0, len(clients))
+	for _, c := range clients {
+		_, s := p.traffic.Query([]string{c.id}, rangeKey, now)
+		_, ms := p.traffic.Query([]string{c.id}, "month", now)
+		rows = append(rows, map[string]any{
+			"id": c.id, "name": c.name,
+			"up": s.Up, "down": s.Down, "total": s.Up + s.Down,
+			"month_total": ms.Up + ms.Down,
+		})
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"range":  rangeKey,
+		"client": clientParam,
+		"now":    now.Unix(),
+		"points": points,
+		"summary": map[string]any{
+			"up": total.Up, "down": total.Down, "total": total.Up + total.Down,
+		},
+		"clients": rows,
+		"monthly": monthly,
+	})
+}

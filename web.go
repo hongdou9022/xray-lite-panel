@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"golang.org/x/crypto/bcrypt"
 )
@@ -26,6 +28,34 @@ const (
 )
 
 var clientNameRe = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,32}$`)
+var nodeHostRe = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$`)
+
+// validGroupName allows short human-friendly names (including Chinese).
+func validGroupName(s string) bool {
+	if s == "" {
+		return true
+	}
+	if utf8.RuneCountInString(s) > 40 {
+		return false
+	}
+	for _, r := range s {
+		if unicode.IsControl(r) {
+			return false
+		}
+	}
+	return true
+}
+
+// validNodeHost accepts a bare hostname / IPv4 (no scheme, port or path).
+func validNodeHost(s string) bool {
+	if s == "" {
+		return true
+	}
+	if len(s) > 253 || strings.Contains(s, "..") || !nodeHostRe.MatchString(s) {
+		return false
+	}
+	return true
+}
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -141,6 +171,7 @@ func (p *Panel) webHandler() http.Handler {
 	h("/api/settings", p.auth(p.handleSettings))
 	h("/api/global-config", p.auth(p.handleGlobalConfig))
 	h("/api/inbounds", p.auth(p.handleInbounds))
+	h("/api/traffic", p.auth(p.handleTraffic))
 	h("/qrcode.js", p.handleQRCodeJS)
 	return p.originCheck(mux)
 }
@@ -278,17 +309,23 @@ func (p *Panel) handleOverview(w http.ResponseWriter, r *http.Request) {
 		if in := p.findInboundLocked(c.Inbound); in != nil {
 			inName = in.Name
 		}
+		subURL := subLinkForClient(s, c)
 		views = append(views, map[string]any{
 			"id": c.ID, "name": c.Name, "inbound": c.Inbound, "inbound_name": inName,
 			"enable": c.Enable, "status": c.Status(now),
 			"expire_at": c.ExpireAt, "quota_bytes": c.QuotaBytes,
 			"used_up": c.UsedUp, "used_down": c.UsedDown, "used_total": c.UsedUp + c.UsedDown,
-			"sub_url": subBase + c.Token, "note": c.Note, "created_at": c.CreatedAt,
+			"group_name": c.GroupName, "group_effective": effectiveGroupName(c),
+			"sub_url":       subURL,
+			"sub_url_clash": appendQuery(subURL, "format=clash"),
+			"sub_url_json":  appendQuery(subURL, "format=json"),
+			"note":          c.Note, "created_at": c.CreatedAt,
 		})
 	}
 	settings := map[string]any{
 		"base_path": s.PanelBasePath, "public_host": s.PublicHost, "sub_base": subBase,
 		"sub_public_base": s.SubPublicBase, "sub_path": s.SubPath,
+		"node_host": s.NodeHost, "node_host_effective": nodeHostForSettings(s),
 		"panel_listen": s.PanelListen, "sub_listen": s.SubListen,
 	}
 	p.mu.Unlock()
@@ -311,6 +348,7 @@ type createClientReq struct {
 	Inbound    string  `json:"inbound"`
 	ExpireDays float64 `json:"expire_days"`
 	QuotaGB    float64 `json:"quota_gb"`
+	GroupName  string  `json:"group_name"`
 	Note       string  `json:"note"`
 }
 
@@ -331,6 +369,11 @@ func (p *Panel) handleClientsCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.ExpireDays < 0 || req.QuotaGB < 0 || req.ExpireDays > 36500 || req.QuotaGB > 1e7 {
 		writeErr(w, http.StatusBadRequest, "有效期或流量上限无效")
+		return
+	}
+	groupName := strings.TrimSpace(req.GroupName)
+	if !validGroupName(groupName) {
+		writeErr(w, http.StatusBadRequest, "分组名最长 40 个字符，不能包含控制字符")
 		return
 	}
 	now := time.Now().Unix()
@@ -358,6 +401,7 @@ func (p *Panel) handleClientsCreate(w http.ResponseWriter, r *http.Request) {
 		Inbound:   def.Key,
 		Token:     newSubToken(),
 		Enable:    true,
+		GroupName: groupName,
 		Note:      strings.TrimSpace(req.Note),
 		CreatedAt: now,
 	}
@@ -415,6 +459,7 @@ type updateClientReq struct {
 	Enable     *bool    `json:"enable"`
 	ExpireDays *float64 `json:"expire_days"`
 	QuotaGB    *float64 `json:"quota_gb"`
+	GroupName  *string  `json:"group_name"`
 	Note       *string  `json:"note"`
 }
 
@@ -477,11 +522,26 @@ func (p *Panel) handleClientUpdate(w http.ResponseWriter, r *http.Request, id st
 			c.QuotaBytes = int64(q * float64(oneGB))
 		}
 	}
+	if req.GroupName != nil {
+		g := strings.TrimSpace(*req.GroupName)
+		if !validGroupName(g) {
+			p.mu.Unlock()
+			writeErr(w, http.StatusBadRequest, "分组名最长 40 个字符，不能包含控制字符")
+			return
+		}
+		c.GroupName = g
+	}
 	if req.Note != nil {
 		c.Note = strings.TrimSpace(*req.Note)
 	}
+	needReload := old.Name != c.Name || old.Enable != c.Enable || old.ExpireAt != c.ExpireAt || old.QuotaBytes != c.QuotaBytes
 	_ = p.saveLocked()
 	p.mu.Unlock()
+
+	if !needReload {
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+		return
+	}
 
 	if err := p.reload("update client " + old.Name); err != nil {
 		p.mu.Lock()
@@ -617,8 +677,10 @@ func (p *Panel) handleSettings(w http.ResponseWriter, r *http.Request) {
 		s := p.State.Settings
 		p.mu.Unlock()
 		writeJSON(w, http.StatusOK, map[string]any{
-			"sub_public_base": s.SubPublicBase,
-			"sub_base":        subBaseForSettings(s),
+			"sub_public_base":     s.SubPublicBase,
+			"sub_base":            subBaseForSettings(s),
+			"node_host":           s.NodeHost,
+			"node_host_effective": nodeHostForSettings(s),
 		})
 		return
 	}
@@ -628,6 +690,7 @@ func (p *Panel) handleSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	var req struct {
 		SubPublicBase *string `json:"sub_public_base"`
+		NodeHost      *string `json:"node_host"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&req); err != nil {
 		writeErr(w, http.StatusBadRequest, "请求格式错误")
@@ -645,11 +708,24 @@ func (p *Panel) handleSettings(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		p.State.Settings.SubPublicBase = v
-		_ = p.saveLocked()
 	}
+	if req.NodeHost != nil {
+		v := strings.TrimSpace(*req.NodeHost)
+		if !validNodeHost(v) {
+			p.mu.Unlock()
+			writeErr(w, http.StatusBadRequest, "线路地址需为纯域名或 IP（不要带 http://、端口、路径）")
+			return
+		}
+		p.State.Settings.NodeHost = v
+	}
+	_ = p.saveLocked()
 	base := subBaseForSettings(p.State.Settings)
+	nodeHost := nodeHostForSettings(p.State.Settings)
+	nodeHostRaw := p.State.Settings.NodeHost
 	p.mu.Unlock()
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "sub_base": base})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok": true, "sub_base": base, "node_host": nodeHostRaw, "node_host_effective": nodeHost,
+	})
 }
 
 // handleGlobalConfig edits raw top-level Xray config sections

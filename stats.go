@@ -177,35 +177,62 @@ func (p *Panel) statsLoop(ctx context.Context) {
 func (p *Panel) pollStats() {
 	addr := apiAddr(p.State.Settings.APIPort)
 	m, err := queryUserStats(addr)
-	if err != nil {
-		return
-	}
 	now := time.Now().Unix()
+
 	p.mu.Lock()
-	changed := false
+	changed := p.applyDueResetsLocked(now)
 	deltas := map[string][2]int64{}
-	for _, c := range p.State.Clients {
-		up := m[fmt.Sprintf("user>>>%s>>>traffic>>>uplink", c.Name)]
-		down := m[fmt.Sprintf("user>>>%s>>>traffic>>>downlink", c.Name)]
-		dUp := up - c.RawUp
-		if dUp < 0 { // xray restarted, counters reset
-			dUp = up
-		}
-		dDown := down - c.RawDown
-		if dDown < 0 {
-			dDown = down
-		}
-		if dUp != 0 || dDown != 0 || up != c.RawUp || down != c.RawDown {
-			c.UsedUp += dUp
-			c.UsedDown += dDown
-			c.RawUp = up
-			c.RawDown = down
-			changed = true
-			if dUp != 0 || dDown != 0 {
-				deltas[c.ID] = [2]int64{dUp, dDown}
+	if err == nil {
+		var sumUpDelta, sumDownDelta int64
+		rawReset := false
+		for _, c := range p.State.Clients {
+			if c == nil {
+				continue
+			}
+			up := m[fmt.Sprintf("user>>>%s>>>traffic>>>uplink", c.Name)]
+			down := m[fmt.Sprintf("user>>>%s>>>traffic>>>downlink", c.Name)]
+			if c.Status(now) == "active" && (up < c.RawUp || down < c.RawDown) {
+				rawReset = true
+			}
+			dUp := up - c.RawUp
+			if dUp < 0 { // xray restarted, counters reset
+				dUp = up
+			}
+			dDown := down - c.RawDown
+			if dDown < 0 {
+				dDown = down
+			}
+			if dUp != 0 || dDown != 0 || up != c.RawUp || down != c.RawDown {
+				c.UsedUp += dUp
+				c.UsedDown += dDown
+				c.RawUp = up
+				c.RawDown = down
+				changed = true
+				if dUp != 0 || dDown != 0 {
+					deltas[c.ID] = [2]int64{dUp, dDown}
+					sumUpDelta += dUp
+					sumDownDelta += dDown
+				}
 			}
 		}
+
+		// Live rate is derived from the same StatsService deltas. The first
+		// sample (or one right after an Xray restart) is used as a baseline.
+		if rawReset || !p.speedInit {
+			p.speedUp, p.speedDown = 0, 0
+			p.speedInit = true
+		} else if p.speedAt > 0 {
+			dt := now - p.speedAt
+			if dt > 0 && dt <= 300 {
+				p.speedUp = (sumUpDelta + dt/2) / dt
+				p.speedDown = (sumDownDelta + dt/2) / dt
+			} else {
+				p.speedUp, p.speedDown = 0, 0
+			}
+		}
+		p.speedAt = now
 	}
+
 	stale := activeSignature(p.State, now) != p.activeSig
 	if changed {
 		_ = p.saveLocked()

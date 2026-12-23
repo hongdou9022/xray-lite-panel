@@ -138,21 +138,118 @@ func (t *TrafficStore) pruneLocked(now time.Time) {
 	}
 }
 
-func (t *TrafficStore) saveLocked() {
-	if t.path == "" {
+func cloneTrafficFile(d trafficFile) trafficFile {
+	b, err := json.Marshal(&d)
+	if err != nil {
+		return trafficFile{Version: 1, Clients: map[string]*ClientTraffic{}}
+	}
+	var out trafficFile
+	if err := json.Unmarshal(b, &out); err != nil || out.Clients == nil {
+		out.Clients = map[string]*ClientTraffic{}
+	}
+	if out.Version == 0 {
+		out.Version = 1
+	}
+	return out
+}
+
+// Snapshot returns a deep copy of the traffic history for backups / rollbacks.
+func (t *TrafficStore) Snapshot() trafficFile {
+	if t == nil {
+		return trafficFile{Version: 1, Clients: map[string]*ClientTraffic{}}
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return cloneTrafficFile(t.data)
+}
+
+// Replace atomically writes and swaps the whole traffic history. It returns an
+// error without changing in-memory data if the file cannot be written.
+func (t *TrafficStore) Replace(d trafficFile) error {
+	if t == nil {
+		return nil
+	}
+	if d.Version == 0 {
+		d.Version = 1
+	}
+	if d.Clients == nil {
+		d.Clients = map[string]*ClientTraffic{}
+	}
+	if err := t.writeFile(&d); err != nil {
+		return err
+	}
+	t.mu.Lock()
+	t.data = d
+	t.mu.Unlock()
+	return nil
+}
+
+// RenameClient moves traffic history from an old client ID to a new one
+// (used when rotating credentials so charts keep continuity).
+func (t *TrafficStore) RenameClient(oldID, newID string) {
+	if t == nil || oldID == "" || newID == "" || oldID == newID {
 		return
 	}
-	b, err := json.MarshalIndent(&t.data, "", "  ")
-	if err != nil {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	ct := t.data.Clients[oldID]
+	if ct == nil {
 		return
+	}
+	delete(t.data.Clients, oldID)
+	if dst := t.data.Clients[newID]; dst == nil {
+		t.data.Clients[newID] = ct
+	} else {
+		mergeClientTraffic(dst, ct)
+	}
+	t.saveLocked()
+}
+
+func mergeClientTraffic(dst, src *ClientTraffic) {
+	if dst == nil || src == nil {
+		return
+	}
+	merge := func(d, s map[string]*TrafficBucket) map[string]*TrafficBucket {
+		for k, b := range s {
+			if b == nil {
+				continue
+			}
+			if d == nil {
+				d = map[string]*TrafficBucket{}
+			}
+			if cur := d[k]; cur == nil {
+				cp := *b
+				d[k] = &cp
+			} else {
+				cur.Up += b.Up
+				cur.Down += b.Down
+			}
+		}
+		return d
+	}
+	dst.Hourly = merge(dst.Hourly, src.Hourly)
+	dst.Daily = merge(dst.Daily, src.Daily)
+	dst.Monthly = merge(dst.Monthly, src.Monthly)
+}
+
+func (t *TrafficStore) writeFile(d *trafficFile) error {
+	if t.path == "" {
+		return nil
+	}
+	b, err := json.MarshalIndent(d, "", "  ")
+	if err != nil {
+		return err
 	}
 	tmp := t.path + ".tmp"
 	if err := os.WriteFile(tmp, b, 0600); err != nil {
-		log.Printf("traffic history: write %s: %v", tmp, err)
-		return
+		return err
 	}
-	if err := os.Rename(tmp, t.path); err != nil {
-		log.Printf("traffic history: rename %s: %v", t.path, err)
+	return os.Rename(tmp, t.path)
+}
+
+func (t *TrafficStore) saveLocked() {
+	if err := t.writeFile(&t.data); err != nil {
+		log.Printf("traffic history: save %s: %v", t.path, err)
 	}
 }
 

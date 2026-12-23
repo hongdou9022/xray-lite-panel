@@ -13,10 +13,16 @@
 - **流量历史图表**：按客户端 / 全部客户查看 1 天、3 天、7 天、30 天、本月、按月（近 12 个月）的上下行堆叠柱状图与汇总表；历史持久化到 `/etc/xray/traffic_history.json`（每小时/每天/每月分桶，从升级后开始累计）
 - **订阅分组名 / 线路别名可改**：每个客户端可设置分组名（默认=客户端名称），订阅链接自动附带 `?remarks=<分组名>`，v2rayN 等客户端导入订阅时直接以该名称建分组；还可单独设置线路别名（节点在客户端里显示的名称，默认=客户端名称，不影响 Xray 统计用的客户端名称/email）
 - **线路地址可替换**：可设置节点地址（如 `oc.862863.xyz`），订阅 / 分享链接（base64、Clash、JSON、二维码）统一使用该域名而不是裸 IP
+- **客户端排序 / 置顶**：卡片支持拖动排序，以及置顶 / 移到最前 / 移到最后；排序与置顶状态持久化在 `panel.json`，不影响 Xray 配置
+- **备份 / 恢复 + 配置快照**：一键下载完整备份（`panel.json` 状态 + 流量历史），上传恢复前自动校验并保留当前管理员账号、监听端口/路径和 Xray 路径，失败自动回滚；修改配置/客户端前自动留最近 10 个快照可一键回滚（回滚保留现有客户端的已用流量计数）
+- **配额快捷操作**：客户端支持一键清零已用流量、续期 7 / 30 天、设置每 30 天或自然月自动重置已用流量；重置只清当前周期计数，保留历史流量图表
+- **凭据一键重置**：重新生成客户端的 UUID 和订阅 token，旧订阅链接与已导入的客户端配置立即失效；活跃客户端会短暂重载 Xray
+- **实时速率**：首页显示当前总上行 / 下行速率（每 20 秒按 StatsService 增量计算）
 - **Xray 配置页**：网页里直接编辑 `log / dns / routing / outbounds` 全局 JSON 段，以及入站定义 JSON（Reality 参数、sockopt、端口、share 分享参数等）；保存前自动 `xray -test` 校验，失败自动回滚
 - 生成 Xray `config.json` → `xray -test` 校验 → 重启子进程（约 0.3–0.5 秒）；校验失败不会破坏现有配置
 - 通过 Xray 官方 **StatsService gRPC**（`127.0.0.1:62789`，纯 protobuf 手工编解码，不依赖 xray-core Go 模块）统计每个客户端的上下行流量
 - 显示 Xray 运行状态、版本、PID、运行时长与最近 200 行日志，可手动重启
+- 待办见 [`TODO.md`](TODO.md)（例如飞书机器人事件通知）
 
 ## 架构
 
@@ -31,7 +37,9 @@
 └───────────────────────────────────────────────────────────────────────────┘
 挂载卷 /srv/docker_data/xray  →  /etc/xray
   ├─ panel.json     面板状态（管理员、入站模板、客户端、已用流量）
+  ├─ traffic_history.json  流量历史（小时/日/月分桶）
   ├─ config.json    由面板自动生成的 Xray 配置
+  ├─ snapshots/     最近 10 个配置快照（修改配置/客户端前自动生成）
   └─ config.json.new / *.bak
 ```
 
@@ -154,10 +162,18 @@ docker run --rm --entrypoint /app/panel ghcr.io/hongdou9022/xray-lite-panel:late
 |---|---|---|
 | POST | `/api/login` | `{username,password}` |
 | POST | `/api/logout` | 退出 |
-| GET | `/api/overview` | Xray 状态/日志、入站、客户端列表（含订阅链接与实时状态） |
-| POST | `/api/clients` | `{name,inbound,expire_days,quota_gb,note}` 新增客户端 |
-| POST | `/api/clients/<id>/update` | `{name?,enable?,expire_days?,quota_gb?,note?}` 修改 |
+| GET | `/api/overview` | Xray 状态/日志、入站、客户端列表（含订阅链接、实时状态、`reset_period` / `next_reset_at`）与 `speed` 实时速率 |
+| POST | `/api/clients` | `{name,inbound,expire_days,quota_gb,reset_period?,group_name?,alias?,note?}` 新增客户端 |
+| POST | `/api/clients/<id>/update` | `{name?,inbound?,enable?,expire_days?,quota_gb?,reset_period?,group_name?,alias?,note?}` 修改 |
+| POST | `/api/clients/<id>/reset-usage` | 清零当前配额周期已用流量（保留历史与原始计数） |
+| POST | `/api/clients/<id>/renew` | `{days}` 续期有限有效期客户端（过期则从当前时间起算） |
+| POST | `/api/clients/<id>/rotate` | 重新生成 UUID + 订阅 token，旧链接与已导入配置立即失效 |
 | POST | `/api/clients/<id>/delete` | 删除 |
+| GET | `/api/backup` | 下载完整备份 JSON（状态 + 流量历史，含敏感信息，仅管理员） |
+| POST | `/api/backup/restore` | 导入备份；保留当前管理员/监听/Xray 路径，自动先快照，失败回滚 |
+| GET/POST | `/api/snapshots` | 列出配置快照 / 手动创建快照（最多保留 10 个） |
+| POST | `/api/snapshots/<id>/restore` | 回滚到指定配置快照（保留现有客户端已用流量计数） |
+| POST | `/api/clients/reorder` | `{ids,pinned}` 保存客户端排序与置顶 |
 | POST | `/api/xray/restart` | 重启 Xray 子进程 |
 | POST | `/api/password` | `{old,new}` 修改密码（同时轮换 Session 密钥） |
 | GET | `/api/config` | 查看当前生成的 Xray 配置（含敏感信息，仅管理员） |
@@ -182,6 +198,7 @@ CI 使用 `golang:1.23-alpine` 构建，运行阶段直接 `FROM teddysun/xray:l
 
 - 面板与订阅默认走 **HTTP 明文**，公网使用时建议：限制 2053/2096 来源 IP，或前面套 Nginx/Caddy HTTPS；不要把面板端口暴露成无密码访问（本来就有登录）。
 - `panel.json` 含 Reality 私钥、客户端 UUID 与订阅 token，权限务必 `600`，不要提交到任何仓库。
+- 面板导出的备份文件同样包含 Reality 私钥、UUID、订阅 token 与管理员密码哈希；只在需要时通过 HTTPS 下载并妥善保管，不要放到公开仓库或公开网盘。`snapshots/` 与 `panel.json` 同目录，建议权限 `700/600`。
 - 公开仓库里只有代码和示例模板。
 
 ## License

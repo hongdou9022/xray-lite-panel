@@ -74,15 +74,20 @@ type Client struct {
 	UsedDown   int64  `json:"used_down"`
 	RawUp      int64  `json:"raw_up"`   // last raw counter read from Xray
 	RawDown    int64  `json:"raw_down"` // last raw counter read from Xray
+	// ResetPeriod controls automatic quota-cycle reset: "" (none), "month"
+	// (calendar month) or "30d" (30 days from LastResetAt). Resetting only
+	// clears UsedUp/UsedDown; RawUp/RawDown stay intact so accounting continues.
+	ResetPeriod string `json:"reset_period,omitempty"`
+	LastResetAt int64  `json:"last_reset_at,omitempty"`
 	// GroupName is the subscription group name hint (URL ?remarks=). Empty
 	// means "use the client name".
 	GroupName string `json:"group_name,omitempty"`
 	// Alias is the display name of the node/line in subscription links
 	// (share link fragment, Clash/JSON proxy name). Empty means "use the
 	// client name"; the client name itself stays as the Xray email/stat key.
-	Alias     string `json:"alias,omitempty"`
-	Note      string `json:"note,omitempty"`
-	Pinned    bool   `json:"pinned,omitempty"`
+	Alias  string `json:"alias,omitempty"`
+	Note   string `json:"note,omitempty"`
+	Pinned bool   `json:"pinned,omitempty"`
 	// SortOrder controls manual display order (smaller first). Pinned clients
 	// are always shown before unpinned ones; SortOrder orders within each group.
 	SortOrder int64 `json:"sort_order,omitempty"`
@@ -130,6 +135,11 @@ type Panel struct {
 	activeSig  string
 	loginMu    sync.Mutex
 	loginFails map[string][]time.Time
+	// Live traffic rate sampled from StatsService deltas (bytes/sec).
+	speedUp   int64
+	speedDown int64
+	speedAt   int64 // unix time of last rate sample
+	speedInit bool
 }
 
 func randomBytes(n int) []byte {
@@ -204,7 +214,126 @@ func loadState(path string) (*State, error) {
 	}
 	normalizeSettings(&st.Settings)
 	normalizeClientOrder(st.Clients)
+	for _, c := range st.Clients {
+		normalizeClientReset(c)
+	}
 	return &st, nil
+}
+
+// Reset period values for Client.ResetPeriod.
+const (
+	ResetPeriodNone  = ""
+	ResetPeriodMonth = "month"
+	ResetPeriod30d   = "30d"
+)
+
+func validResetPeriod(s string) bool {
+	switch s {
+	case ResetPeriodNone, ResetPeriodMonth, ResetPeriod30d:
+		return true
+	}
+	return false
+}
+
+// normalizeClientReset keeps legacy / hand-edited state consistent.
+func normalizeClientReset(c *Client) {
+	if c == nil {
+		return
+	}
+	if !validResetPeriod(c.ResetPeriod) {
+		c.ResetPeriod = ResetPeriodNone
+	}
+	if c.ResetPeriod != ResetPeriodNone && c.LastResetAt == 0 {
+		c.LastResetAt = c.CreatedAt
+		if c.LastResetAt == 0 {
+			c.LastResetAt = time.Now().Unix()
+		}
+	}
+	if c.ResetPeriod == ResetPeriodNone {
+		c.LastResetAt = 0
+	}
+}
+
+func clientResetAnchor(c *Client) time.Time {
+	ts := c.LastResetAt
+	if ts == 0 {
+		ts = c.CreatedAt
+	}
+	if ts == 0 {
+		ts = time.Now().Unix()
+	}
+	return time.Unix(ts, 0).In(time.Local)
+}
+
+func firstOfNextMonth(t time.Time) time.Time {
+	t = t.In(time.Local)
+	return time.Date(t.Year(), t.Month()+1, 1, 0, 0, 0, 0, time.Local)
+}
+
+// clientResetDue reports whether the client's quota cycle has rolled over.
+func clientResetDue(c *Client, now int64) bool {
+	if c == nil || c.ResetPeriod == ResetPeriodNone {
+		return false
+	}
+	base := clientResetAnchor(c)
+	switch c.ResetPeriod {
+	case ResetPeriod30d:
+		return now >= base.AddDate(0, 0, 30).Unix()
+	case ResetPeriodMonth:
+		return now >= firstOfNextMonth(base).Unix()
+	}
+	return false
+}
+
+// nextResetAt returns the next future cycle rollover unix time, or 0 when the
+// client has no automatic reset period.
+func nextResetAt(c *Client, now int64) int64 {
+	if c == nil || c.ResetPeriod == ResetPeriodNone {
+		return 0
+	}
+	base := clientResetAnchor(c)
+	cur := time.Unix(now, 0).In(time.Local)
+	switch c.ResetPeriod {
+	case ResetPeriod30d:
+		next := base.AddDate(0, 0, 30)
+		for !next.After(cur) {
+			next = next.AddDate(0, 0, 30)
+		}
+		return next.Unix()
+	case ResetPeriodMonth:
+		next := firstOfNextMonth(base)
+		if !next.After(cur) {
+			next = firstOfNextMonth(cur)
+		}
+		return next.Unix()
+	}
+	return 0
+}
+
+// applyDueResetsLocked clears UsedUp/UsedDown for clients whose quota cycle has
+// rolled over. RawUp/RawDown are preserved so the next stats poll keeps counting
+// from the current Xray counters instead of re-reading historical totals.
+func (p *Panel) applyDueResetsLocked(now int64) bool {
+	changed := false
+	for _, c := range p.State.Clients {
+		if c == nil || c.ResetPeriod == ResetPeriodNone {
+			continue
+		}
+		if c.LastResetAt == 0 {
+			c.LastResetAt = c.CreatedAt
+			if c.LastResetAt == 0 {
+				c.LastResetAt = now
+			}
+			changed = true
+		}
+		if clientResetDue(c, now) {
+			c.UsedUp = 0
+			c.UsedDown = 0
+			c.LastResetAt = now
+			changed = true
+		}
+	}
+	return changed
 }
 
 // normalizeClientOrder assigns SortOrder to legacy clients that predate manual

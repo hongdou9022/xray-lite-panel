@@ -172,6 +172,10 @@ func (p *Panel) webHandler() http.Handler {
 	h("/api/global-config", p.auth(p.handleGlobalConfig))
 	h("/api/inbounds", p.auth(p.handleInbounds))
 	h("/api/traffic", p.auth(p.handleTraffic))
+	h("/api/backup", p.auth(p.handleBackup))
+	h("/api/backup/restore", p.auth(p.handleBackupRestore))
+	h("/api/snapshots", p.auth(p.handleSnapshots))
+	h("/api/snapshots/", p.auth(p.handleSnapshotItem))
 	h("/qrcode.js", p.handleQRCodeJS)
 	return p.originCheck(mux)
 }
@@ -323,6 +327,8 @@ func (p *Panel) handleOverview(w http.ResponseWriter, r *http.Request) {
 			"sub_url_json":  appendQuery(subURL, "format=json"),
 			"note":          c.Note, "created_at": c.CreatedAt,
 			"pinned": c.Pinned, "sort_order": c.SortOrder,
+			"reset_period": c.ResetPeriod, "last_reset_at": c.LastResetAt,
+			"next_reset_at": nextResetAt(c, now),
 		})
 	}
 	settings := map[string]any{
@@ -330,6 +336,9 @@ func (p *Panel) handleOverview(w http.ResponseWriter, r *http.Request) {
 		"sub_public_base": s.SubPublicBase, "sub_path": s.SubPath,
 		"node_host": s.NodeHost, "node_host_effective": nodeHostForSettings(s),
 		"panel_listen": s.PanelListen, "sub_listen": s.SubListen,
+	}
+	speed := map[string]any{
+		"up": p.speedUp, "down": p.speedDown, "updated_at": p.speedAt,
 	}
 	p.mu.Unlock()
 
@@ -341,18 +350,20 @@ func (p *Panel) handleOverview(w http.ResponseWriter, r *http.Request) {
 		"settings":    settings,
 		"inbounds":    inbounds,
 		"clients":     views,
+		"speed":       speed,
 		"server_time": now,
 	})
 }
 
 type createClientReq struct {
-	Name       string  `json:"name"`
-	Inbound    string  `json:"inbound"`
-	ExpireDays float64 `json:"expire_days"`
-	QuotaGB    float64 `json:"quota_gb"`
-	GroupName  string  `json:"group_name"`
-	Alias      string  `json:"alias"`
-	Note       string  `json:"note"`
+	Name        string  `json:"name"`
+	Inbound     string  `json:"inbound"`
+	ExpireDays  float64 `json:"expire_days"`
+	QuotaGB     float64 `json:"quota_gb"`
+	ResetPeriod string  `json:"reset_period"`
+	GroupName   string  `json:"group_name"`
+	Alias       string  `json:"alias"`
+	Note        string  `json:"note"`
 }
 
 func (p *Panel) handleClientsCreate(w http.ResponseWriter, r *http.Request) {
@@ -372,6 +383,11 @@ func (p *Panel) handleClientsCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.ExpireDays < 0 || req.QuotaGB < 0 || req.ExpireDays > 36500 || req.QuotaGB > 1e7 {
 		writeErr(w, http.StatusBadRequest, "有效期或流量上限无效")
+		return
+	}
+	resetPeriod := strings.TrimSpace(req.ResetPeriod)
+	if !validResetPeriod(resetPeriod) {
+		writeErr(w, http.StatusBadRequest, "流量重置周期无效")
 		return
 	}
 	groupName := strings.TrimSpace(req.GroupName)
@@ -404,16 +420,20 @@ func (p *Panel) handleClientsCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c := &Client{
-		ID:        newUUID(),
-		Name:      name,
-		Inbound:   def.Key,
-		Token:     newSubToken(),
-		Enable:    true,
-		GroupName: groupName,
-		Alias:     alias,
-		Note:      strings.TrimSpace(req.Note),
-		SortOrder: p.nextClientOrderLocked(),
-		CreatedAt: now,
+		ID:          newUUID(),
+		Name:        name,
+		Inbound:     def.Key,
+		Token:       newSubToken(),
+		Enable:      true,
+		ResetPeriod: resetPeriod,
+		GroupName:   groupName,
+		Alias:       alias,
+		Note:        strings.TrimSpace(req.Note),
+		SortOrder:   p.nextClientOrderLocked(),
+		CreatedAt:   now,
+	}
+	if resetPeriod != ResetPeriodNone {
+		c.LastResetAt = now
 	}
 	if req.ExpireDays > 0 {
 		c.ExpireAt = now + int64(req.ExpireDays*86400)
@@ -421,6 +441,7 @@ func (p *Panel) handleClientsCreate(w http.ResponseWriter, r *http.Request) {
 	if req.QuotaGB > 0 {
 		c.QuotaBytes = int64(req.QuotaGB * float64(oneGB))
 	}
+	p.snapshotBefore("添加客户端 " + name)
 	p.State.Clients = append(p.State.Clients, c)
 	_ = p.saveLocked()
 	id := c.ID
@@ -531,6 +552,12 @@ func (p *Panel) handleClientItem(w http.ResponseWriter, r *http.Request) {
 	switch action {
 	case "update":
 		p.handleClientUpdate(w, r, id)
+	case "reset-usage":
+		p.handleClientResetUsage(w, r, id)
+	case "renew":
+		p.handleClientRenew(w, r, id)
+	case "rotate":
+		p.handleClientRotate(w, r, id)
 	case "delete":
 		p.handleClientDelete(w, r, id)
 	default:
@@ -539,14 +566,15 @@ func (p *Panel) handleClientItem(w http.ResponseWriter, r *http.Request) {
 }
 
 type updateClientReq struct {
-	Name       *string  `json:"name"`
-	Inbound    *string  `json:"inbound"`
-	Enable     *bool    `json:"enable"`
-	ExpireDays *float64 `json:"expire_days"`
-	QuotaGB    *float64 `json:"quota_gb"`
-	GroupName  *string  `json:"group_name"`
-	Alias      *string  `json:"alias"`
-	Note       *string  `json:"note"`
+	Name        *string  `json:"name"`
+	Inbound     *string  `json:"inbound"`
+	Enable      *bool    `json:"enable"`
+	ExpireDays  *float64 `json:"expire_days"`
+	QuotaGB     *float64 `json:"quota_gb"`
+	ResetPeriod *string  `json:"reset_period"`
+	GroupName   *string  `json:"group_name"`
+	Alias       *string  `json:"alias"`
+	Note        *string  `json:"note"`
 }
 
 func (p *Panel) handleClientUpdate(w http.ResponseWriter, r *http.Request, id string) {
@@ -565,6 +593,7 @@ func (p *Panel) handleClientUpdate(w http.ResponseWriter, r *http.Request, id st
 		return
 	}
 	old := *c
+	next := *c
 	if req.Name != nil {
 		name := strings.TrimSpace(*req.Name)
 		if !clientNameRe.MatchString(name) {
@@ -577,7 +606,7 @@ func (p *Panel) handleClientUpdate(w http.ResponseWriter, r *http.Request, id st
 			writeErr(w, http.StatusBadRequest, "名称已存在")
 			return
 		}
-		c.Name = name
+		next.Name = name
 	}
 	if req.Inbound != nil {
 		inKey := strings.TrimSpace(*req.Inbound)
@@ -592,10 +621,10 @@ func (p *Panel) handleClientUpdate(w http.ResponseWriter, r *http.Request, id st
 			writeErr(w, http.StatusBadRequest, "不支持的入站协议")
 			return
 		}
-		c.Inbound = inKey
+		next.Inbound = inKey
 	}
 	if req.Enable != nil {
-		c.Enable = *req.Enable
+		next.Enable = *req.Enable
 	}
 	if req.ExpireDays != nil {
 		d := *req.ExpireDays
@@ -605,9 +634,9 @@ func (p *Panel) handleClientUpdate(w http.ResponseWriter, r *http.Request, id st
 			return
 		}
 		if d == 0 {
-			c.ExpireAt = 0
+			next.ExpireAt = 0
 		} else {
-			c.ExpireAt = now + int64(d*86400)
+			next.ExpireAt = now + int64(d*86400)
 		}
 	}
 	if req.QuotaGB != nil {
@@ -618,9 +647,25 @@ func (p *Panel) handleClientUpdate(w http.ResponseWriter, r *http.Request, id st
 			return
 		}
 		if q == 0 {
-			c.QuotaBytes = 0
+			next.QuotaBytes = 0
 		} else {
-			c.QuotaBytes = int64(q * float64(oneGB))
+			next.QuotaBytes = int64(q * float64(oneGB))
+		}
+	}
+	if req.ResetPeriod != nil {
+		rp := strings.TrimSpace(*req.ResetPeriod)
+		if !validResetPeriod(rp) {
+			p.mu.Unlock()
+			writeErr(w, http.StatusBadRequest, "流量重置周期无效")
+			return
+		}
+		if rp != next.ResetPeriod {
+			next.ResetPeriod = rp
+			if rp == ResetPeriodNone {
+				next.LastResetAt = 0
+			} else {
+				next.LastResetAt = now
+			}
 		}
 	}
 	if req.GroupName != nil {
@@ -630,7 +675,7 @@ func (p *Panel) handleClientUpdate(w http.ResponseWriter, r *http.Request, id st
 			writeErr(w, http.StatusBadRequest, "分组名最长 40 个字符，不能包含控制字符")
 			return
 		}
-		c.GroupName = g
+		next.GroupName = g
 	}
 	if req.Alias != nil {
 		a := strings.TrimSpace(*req.Alias)
@@ -639,11 +684,18 @@ func (p *Panel) handleClientUpdate(w http.ResponseWriter, r *http.Request, id st
 			writeErr(w, http.StatusBadRequest, "线路别名最长 40 个字符，不能包含控制字符")
 			return
 		}
-		c.Alias = a
+		next.Alias = a
 	}
 	if req.Note != nil {
-		c.Note = strings.TrimSpace(*req.Note)
+		next.Note = strings.TrimSpace(*req.Note)
 	}
+	if next == old {
+		p.mu.Unlock()
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+		return
+	}
+	p.snapshotBefore("修改客户端 " + old.Name)
+	*c = next
 	needReload := old.Name != c.Name || old.Inbound != c.Inbound || old.Enable != c.Enable || old.ExpireAt != c.ExpireAt || old.QuotaBytes != c.QuotaBytes
 	_ = p.saveLocked()
 	p.mu.Unlock()
@@ -674,7 +726,6 @@ func (p *Panel) handleClientDelete(w http.ResponseWriter, r *http.Request, id st
 		if c.ID == id {
 			removed = c
 			idx = i
-			p.State.Clients = append(p.State.Clients[:i], p.State.Clients[i+1:]...)
 			break
 		}
 	}
@@ -683,6 +734,8 @@ func (p *Panel) handleClientDelete(w http.ResponseWriter, r *http.Request, id st
 		writeErr(w, http.StatusNotFound, "客户端不存在")
 		return
 	}
+	p.snapshotBefore("删除客户端 " + removed.Name)
+	p.State.Clients = append(p.State.Clients[:idx], p.State.Clients[idx+1:]...)
 	_ = p.saveLocked()
 	p.mu.Unlock()
 
@@ -902,6 +955,7 @@ func (p *Panel) handleGlobalConfig(w http.ResponseWriter, r *http.Request) {
 	}
 
 	p.mu.Lock()
+	p.snapshotBefore("修改全局配置")
 	old := p.State.Advanced
 	p.State.Advanced = next
 	_ = p.saveLocked()
@@ -1020,6 +1074,7 @@ func (p *Panel) handleInbounds(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	p.snapshotBefore("修改入站配置")
 	old := p.State.Inbounds
 	p.State.Inbounds = list
 	_ = p.saveLocked()

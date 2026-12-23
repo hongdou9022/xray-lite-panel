@@ -63,11 +63,12 @@ func TestQRShareExpiry(t *testing.T) {
 
 	// Tampered payloads fail signature validation (404).
 	tampered := code
-	if strings.HasSuffix(tampered, "A") {
-		tampered = tampered[:len(tampered)-1] + "B"
-	} else {
-		tampered = tampered[:len(tampered)-1] + "A"
+	mid := len(tampered) - 10 // avoid the final base64 char whose low padding bits are ignored
+	repl := byte('A')
+	if tampered[mid] == 'A' {
+		repl = 'B'
 	}
+	tampered = tampered[:mid] + string(repl) + tampered[mid+1:]
 	w4 := httptest.NewRecorder()
 	sub.ServeHTTP(w4, httptest.NewRequest(http.MethodGet, "/sub/q/"+tampered, nil))
 	if w4.Code != http.StatusNotFound {

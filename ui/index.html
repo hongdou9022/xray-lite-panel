@@ -466,6 +466,8 @@
   .qr-links a { font-size: 11.5px; color: #cfd8ff; text-decoration: none; border: 1px solid var(--border); background: rgba(15, 23, 43, .7); padding: 5px 10px; border-radius: 8px; }
   .qr-links a:hover { border-color: rgba(124, 92, 255, .45); color: #fff; }
   .qr-links a.disabled { opacity: .35; pointer-events: none; }
+  .confirm-body { font-size: 13px; color: #dbe4ff; line-height: 1.75; white-space: pre-line; margin: 4px 0 18px; }
+  .confirm-actions { display: flex; justify-content: flex-end; gap: 8px; }
   .qr-url { font-size: 11.5px; color: var(--muted); word-break: break-all; background: rgba(6, 10, 22, .65); border: 1px solid var(--border-soft); border-radius: 9px; padding: 8px 10px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; line-height: 1.55; }
   .formfield { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; }
   .formfield label { font-size: 11.5px; color: var(--muted); }
@@ -1083,6 +1085,23 @@
   </div>
 </div>
 
+<!-- ===== 通用确认弹窗 ===== -->
+<div id="confirmModal" class="modal" hidden>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+    <div class="modal-head">
+      <span id="confirmTitle">确认操作</span>
+      <button type="button" class="modal-close" id="confirmClose" title="取消">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
+      </button>
+    </div>
+    <div class="confirm-body" id="confirmBody"></div>
+    <div class="confirm-actions">
+      <button type="button" class="btn sm" id="confirmCancel">取消</button>
+      <button type="button" class="btn sm danger" id="confirmOk">确认</button>
+    </div>
+  </div>
+</div>
+
 <!-- ===== 修改密码弹窗 ===== -->
 <div id="pwdModal" class="modal" hidden>
   <form class="modal-card" id="pwdForm">
@@ -1304,6 +1323,7 @@
     refreshTimer = null;
     closeClientMenu();
     closeDrawer();
+    settleConfirm(false);
     closeQRModal();
     $('pwdModal').hidden = true;
     setTimeout(() => $('loginUser').focus(), 50);
@@ -2170,6 +2190,26 @@
   }
 
   // ================= 二维码 / 密码弹窗 =================
+  let confirmResolver = null;
+  function settleConfirm(ok) {
+    if (!confirmResolver) return;
+    const resolve = confirmResolver;
+    confirmResolver = null;
+    $('confirmModal').hidden = true;
+    resolve(ok);
+  }
+  function confirmDialog(opts) {
+    if (confirmResolver) settleConfirm(false);
+    $('confirmTitle').textContent = opts.title || '确认操作';
+    $('confirmBody').textContent = opts.message || '';
+    const okBtn = $('confirmOk');
+    okBtn.textContent = opts.confirmText || '确认';
+    okBtn.classList.toggle('danger', opts.danger !== false);
+    $('confirmCancel').textContent = opts.cancelText || '取消';
+    $('confirmModal').hidden = false;
+    $('confirmCancel').focus();
+    return new Promise(resolve => { confirmResolver = resolve; });
+  }
   function clearQRTimer() {
     if (qrTimer) { clearInterval(qrTimer); qrTimer = null; }
   }
@@ -2274,7 +2314,7 @@
   function closePwdModal() { $('pwdModal').hidden = true; }
 
   async function restartXray(btn) {
-    if (!confirm('确定重启 Xray 吗？所有连接会断开约 1 秒。')) return;
+    if (!(await confirmDialog({ title: '重启 Xray', message: '确定重启 Xray 吗？\n\n所有连接会断开约 1 秒。', confirmText: '确认重启' }))) return;
     if (btn) btn.disabled = true;
     try {
       await api('/api/xray/restart', { method: 'POST', body: '{}' });
@@ -2357,7 +2397,8 @@
 
   document.addEventListener('keydown', (ev) => {
     if (ev.key !== 'Escape') return;
-    if (!$('qrModal').hidden) closeQRModal();
+    if (!$('confirmModal').hidden) settleConfirm(false);
+    else if (!$('qrModal').hidden) closeQRModal();
     else if (!$('pwdModal').hidden) closePwdModal();
     else if (clientMenuId) closeClientMenu();
     else if (!$('drawerWrap').hidden) closeDrawer();
@@ -2546,7 +2587,7 @@
   $('cliDelete').addEventListener('click', async () => {
     const c = drawerClient();
     if (!c) return;
-    if (!confirm('确定删除客户端「' + c.name + '」吗？此操作不可恢复。')) return;
+    if (!(await confirmDialog({ title: '删除客户端', message: '确定删除客户端「' + c.name + '」吗？\n\n此操作不可恢复。', confirmText: '确认删除' }))) return;
     try {
       await api('/api/clients/' + c.id + '/delete', { method: 'POST', body: '{}' });
       toast('已删除');
@@ -2568,7 +2609,7 @@
   $('btnResetUsage').addEventListener('click', async () => {
     const c = drawerClient();
     if (!c) return;
-    if (!confirm('确定重置客户端「' + c.name + '」的已用流量吗？\n\n当前配额周期计数会清零，历史流量图表保留；如果客户端此前因流量用尽被停用，会自动恢复。')) return;
+    if (!(await confirmDialog({ title: '重置已用流量', message: '确定重置客户端「' + c.name + '」的已用流量吗？\n\n当前配额周期计数会清零，历史流量图表保留；如果客户端此前因流量用尽被停用，会自动恢复。', confirmText: '确认重置' }))) return;
     const btn = $('btnResetUsage');
     btn.disabled = true;
     try {
@@ -2588,7 +2629,7 @@
     if (!c) return;
     if (!c.expire_at) { toast('永久有效客户端无需续期', true); return; }
     const from = c.expire_at <= state.server_time ? '当前已过期，将从今天重新起算。' : ('从当前到期日 ' + fmtDate(c.expire_at) + ' 顺延。');
-    if (!confirm('确定将客户端「' + c.name + '」续期 ' + days + ' 天吗？\n' + from + '\n\n只修改到期时间，不影响其他字段。')) return;
+    if (!(await confirmDialog({ title: '续期客户端', message: '确定将客户端「' + c.name + '」续期 ' + days + ' 天吗？\n' + from + '\n\n只修改到期时间，不影响其他字段。', confirmText: '确认续期 ' + days + ' 天' }))) return;
     const btn = days === 30 ? $('btnRenew30') : $('btnRenew7');
     btn.disabled = true;
     try {
@@ -2608,7 +2649,7 @@
   $('btnRotateCred').addEventListener('click', async () => {
     const c = drawerClient();
     if (!c) return;
-    if (!confirm('确定重置客户端「' + c.name + '」的凭据吗？\n\n这会重新生成 UUID 和订阅 token：\n• 旧订阅链接立即失效\n• 已导入 v2rayN / Clash 等客户端的配置立即失效\n• 客户端活跃时 Xray 会短暂重载\n\n此操作不可恢复，需要把新链接重新发给对方。')) return;
+    if (!(await confirmDialog({ title: '重置客户端凭据', message: '确定重置客户端「' + c.name + '」的凭据吗？\n\n这会重新生成 UUID 和订阅 token：\n• 旧订阅链接立即失效\n• 已导入 v2rayN / Clash 等客户端的配置立即失效\n• 客户端活跃时 Xray 会短暂重载\n\n此操作不可恢复，需要把新链接重新发给对方。', confirmText: '确认重置凭据' }))) return;
     const btn = $('btnRotateCred');
     btn.disabled = true;
     try {
@@ -2707,7 +2748,7 @@
       return;
     }
     const when = obj.exported_at ? fmtDateTime(obj.exported_at) : '未知时间';
-    if (!confirm('确定导入这份备份吗？\n\n导出时间：' + when + '\n\n当前配置会先自动创建快照；管理员账号、监听端口/路径和 Xray 路径保持不变；恢复成功后 Xray 将重载，如果校验失败会自动回滚。')) {
+    if (!(await confirmDialog({ title: '导入备份', message: '确定导入这份备份吗？\n\n导出时间：' + when + '\n\n当前配置会先自动创建快照；管理员账号、监听端口/路径和 Xray 路径保持不变；恢复成功后 Xray 将重载，如果校验失败会自动回滚。', confirmText: '确认导入' }))) {
       $('backupFileInput').value = '';
       return;
     }
@@ -2733,7 +2774,7 @@
     if (!btn) return;
     const id = btn.dataset.snapId;
     const reason = btn.dataset.snapReason || '配置快照';
-    if (!confirm('确定回滚到快照「' + reason + '」吗？\n\n当前配置会先自动保存一个快照；现有客户端的已用流量计数会保留；回滚后 Xray 将重载，失败会自动恢复当前配置。')) return;
+    if (!(await confirmDialog({ title: '回滚配置快照', message: '确定回滚到快照「' + reason + '」吗？\n\n当前配置会先自动保存一个快照；现有客户端的已用流量计数会保留；回滚后 Xray 将重载，失败会自动恢复当前配置。', confirmText: '确认回滚' }))) return;
     const oldText = btn.textContent;
     btn.disabled = true;
     btn.textContent = '回滚中…';
@@ -2750,6 +2791,12 @@
       btn.textContent = oldText;
     }
   });
+
+  // 通用确认弹窗
+  $('confirmOk').addEventListener('click', () => settleConfirm(true));
+  $('confirmCancel').addEventListener('click', () => settleConfirm(false));
+  $('confirmClose').addEventListener('click', () => settleConfirm(false));
+  $('confirmModal').addEventListener('click', (ev) => { if (ev.target === $('confirmModal')) settleConfirm(false); });
 
   // 二维码弹窗
   $('qrClose').addEventListener('click', closeQRModal);
@@ -2831,7 +2878,7 @@
   $('btnSaveGlobal').addEventListener('click', saveGlobalConfig);
   $('btnReloadGlobal').addEventListener('click', loadGlobalConfig);
   $('btnResetGlobal').addEventListener('click', async () => {
-    if (!confirm('确定恢复全局配置为面板默认值吗？')) return;
+    if (!(await confirmDialog({ title: '恢复默认配置', message: '确定恢复全局配置为面板默认值吗？', confirmText: '确认恢复' }))) return;
     try {
       await api('/api/global-config', { method: 'POST', body: JSON.stringify({ reset: true }) });
       toast('已恢复默认配置');

@@ -18,8 +18,8 @@ func generateSecurityCode() string {
 
 // ensureSecurityCode returns the active panel security code. Only a fresh
 // install (empty panel_base_path) gets a newly generated random code. Any
-// existing configured path — including legacy paths such as /legacycode —
-// is kept unchanged so upgrades and container restarts never move the panel.
+// existing configured path is kept unchanged so upgrades and container
+// restarts never move the panel.
 func ensureSecurityCode(s *Settings) (code string, generated bool) {
 	if s == nil {
 		return "", false

@@ -28,8 +28,8 @@ func TestEnsureSecurityCodeGeneration(t *testing.T) {
 		}
 	}
 
-	// Existing paths (including the old /legacycode) must survive upgrades.
-	for _, base := range []string{"/KeepCode_123", "/legacycode", "/LEGACYCODE"} {
+	// Existing paths (including legacy custom paths) must survive upgrades.
+	for _, base := range []string{"/KeepCode_123", "/myoldcode", "/MYOLDCODE"} {
 		s := Settings{PanelBasePath: base}
 		code, generated := ensureSecurityCode(&s)
 		if generated || "/"+code != base || s.PanelBasePath != base {
@@ -142,15 +142,15 @@ func TestSecurityCodeChangeWebHandler(t *testing.T) {
 		t.Fatalf("client item routing status=%d body=%s", rr.Code, rr.Body.String())
 	}
 
-	// Setting the legacy path explicitly is still allowed (never force-rotated).
-	rr = do("POST", "/newcode_123/api/settings", `{"security_code":"legacycode"}`, newCookie)
-	if rr.Code != 200 || !strings.Contains(rr.Body.String(), `"base_path":"/legacycode"`) {
+	// Setting a custom legacy-style path explicitly is still allowed (never force-rotated).
+	rr = do("POST", "/newcode_123/api/settings", `{"security_code":"myoldcode"}`, newCookie)
+	if rr.Code != 200 || !strings.Contains(rr.Body.String(), `"base_path":"/myoldcode"`) {
 		t.Fatalf("set legacy path status=%d body=%s", rr.Code, rr.Body.String())
 	}
-	if rr := do("GET", "/legacycode/", "", nil); rr.Code != 200 {
+	if rr := do("GET", "/myoldcode/", "", nil); rr.Code != 200 {
 		t.Fatalf("legacy path status after explicit set = %d", rr.Code)
 	}
-	if code, generated := ensureSecurityCode(&p.State.Settings); generated || code != "legacycode" {
+	if code, generated := ensureSecurityCode(&p.State.Settings); generated || code != "myoldcode" {
 		t.Fatalf("ensureSecurityCode changed explicit legacy path: code=%q generated=%v", code, generated)
 	}
 }

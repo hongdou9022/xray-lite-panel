@@ -250,6 +250,19 @@
   .set-input input:focus { border-color: rgba(124, 92, 255, .55); }
   .set-input .btn.sm { height: 36px; padding: 0 14px; border-radius: 9px; }
   .set-hint { font-size: 11px; color: var(--dim); margin-top: 6px; line-height: 1.6; }
+  /* ===== 设置 ===== */
+  .settings-page-grid { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, .88fr); gap: 15px; align-items: start; }
+  .settings-card { margin-bottom: 15px; }
+  .settings-card .set-field + .set-field { margin-top: 16px; }
+  .sec-current-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .sec-current-code { flex: 1 1 220px; min-width: 0; height: 36px; display: flex; align-items: center; padding: 0 11px; border-radius: 9px; border: 1px solid var(--border-soft); background: rgba(6, 10, 22, .65); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 13px; color: #e2dcff; letter-spacing: .04em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sec-current-row .btn.sm { height: 36px; padding: 0 12px; border-radius: 9px; }
+  .sec-input { flex-wrap: wrap; }
+  .sec-input input { flex: 1 1 190px; height: 36px; }
+  .sec-input .btn.sm { height: 36px; padding: 0 14px; border-radius: 9px; }
+  .sec-url { word-break: break-all; }
+  .settings-card .form-row input { height: 38px; font-size: 13px; }
+  @media (max-width: 1000px) { .settings-page-grid { grid-template-columns: 1fr; } }
   .toolbar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; gap: 10px; flex-wrap: wrap; }
   .toolbar .info { font-size: 12px; color: var(--dim); }
   .toolbar .info b { color: #dbe4ff; font-weight: 650; font-size: 13.5px; margin-right: 7px; }
@@ -469,14 +482,7 @@
   .confirm-body { font-size: 13px; color: #dbe4ff; line-height: 1.75; white-space: pre-line; margin: 4px 0 18px; }
   .confirm-actions { display: flex; justify-content: flex-end; gap: 8px; }
   .qr-url { font-size: 11.5px; color: var(--muted); word-break: break-all; background: rgba(6, 10, 22, .65); border: 1px solid var(--border-soft); border-radius: 9px; padding: 8px 10px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; line-height: 1.55; }
-  .formfield { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; }
-  .formfield label { font-size: 11.5px; color: var(--muted); }
-  .formfield input { width: 100%; height: 38px; border-radius: 9px; border: 1px solid var(--border); background: rgba(6, 10, 22, .65); padding: 0 11px; outline: none; font-size: 13px; }
-  .formfield input:focus { border-color: rgba(124, 92, 255, .55); }
-  .pwd-err { color: var(--red); font-size: 12px; min-height: 18px; margin-top: 2px; }
-  .pwd-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
-  .pwd-actions .btn { height: 36px; }
-  .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #172243; border: 1px solid rgba(124, 142, 255, .35); border-radius: 10px; padding: 9px 16px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90vw; z-index: 80; box-shadow: 0 10px 30px rgba(0, 0, 0, .4); font-size: 13px; }
+    .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #172243; border: 1px solid rgba(124, 142, 255, .35); border-radius: 10px; padding: 9px 16px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90vw; z-index: 80; box-shadow: 0 10px 30px rgba(0, 0, 0, .4); font-size: 13px; }
   .toast.show { opacity: 1; }
   .toast.err { border-color: rgba(251, 113, 133, .5); color: #ffb3ad; }
 
@@ -580,10 +586,11 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7"/><path d="M4 10V3"/><path d="M12 21v-9"/><path d="M12 8V3"/><path d="M20 21v-5"/><path d="M20 12V3"/><path d="M1 14h6"/><path d="M9 8h6"/><path d="M17 16h6"/></svg>
       <span>配置</span>
     </button>
-    <div class="rail-spacer"></div>
-    <button class="rail-btn" id="btnPwd" title="修改密码" aria-label="修改密码">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
+    <button class="rail-item" data-view="settings" title="设置">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      <span>设置</span>
     </button>
+    <div class="rail-spacer"></div>
     <button class="rail-btn" id="btnLogout" title="退出登录" aria-label="退出登录">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
     </button>
@@ -950,6 +957,83 @@
         </div>
       </section>
     </div>
+  <!-- ===== 设置 ===== -->
+    <div id="view-settings" class="page-view" hidden>
+      <header class="page-head">
+        <div>
+          <div class="title-wrap">
+            <h1>设置</h1>
+            <span class="node-pill"><span class="pulse"></span>安全码与登录密码</span>
+          </div>
+          <p class="page-sub">管理面板入口安全码和登录密码；安全码是访问面板的随机路径，只有知道它才能打开登录页</p>
+        </div>
+      </header>
+
+      <div class="settings-page-grid">
+        <section class="panel settings-card">
+          <div class="panel-head">
+            <h2>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>
+              面板安全码
+            </h2>
+            <span class="small dim">面板入口路径</span>
+          </div>
+          <div class="cfg-desc">
+            访问面板时 URL 里 <code>/</code> 后面的那串随机字符就是安全码。首次启动会自动生成随机安全码并写入容器日志；修改后旧地址立即失效，页面自动跳转到新地址。
+          </div>
+          <div class="set-field">
+            <div class="lbl">当前安全码 <span class="tag">当前生效</span></div>
+            <div class="sec-current-row">
+              <code id="secCodeCurrent" class="sec-current-code">—</code>
+              <button type="button" class="btn sm" id="btnCopySecCode">复制安全码</button>
+              <button type="button" class="btn sm" id="btnCopyPanelUrl">复制完整地址</button>
+            </div>
+            <div class="set-hint">面板完整地址：<code id="secPanelUrl" class="sec-url">—</code></div>
+          </div>
+          <div class="set-field">
+            <div class="lbl">修改安全码 <span class="tag">6–64 位</span></div>
+            <div class="set-input sec-input">
+              <input id="secCodeInput" maxlength="64" spellcheck="false" autocomplete="off" placeholder="输入新安全码（字母、数字、_、-）">
+              <button type="button" class="btn sm" id="btnGenSecCode">随机生成</button>
+              <button type="button" class="btn sm grad" id="btnSaveSecCode">保存并切换</button>
+            </div>
+            <div class="set-hint">仅支持字母、数字、下划线和连字符，长度 6–64 位；保存后其他浏览器/设备上的登录会话会失效，需要用新地址重新登录。</div>
+          </div>
+          <div class="form-err" id="secCodeErr"></div>
+        </section>
+
+        <section class="panel settings-card">
+          <div class="panel-head">
+            <h2>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+              修改登录密码
+            </h2>
+            <span class="small dim">至少 8 位</span>
+          </div>
+          <div class="cfg-desc">
+            修改管理员 <code id="pwdAdminUser">cloud</code> 的登录密码。保存后当前浏览器会自动续期登录，其他设备需要重新登录。
+          </div>
+          <form id="pwdForm">
+            <div class="form-row">
+              <label for="pwdOld">原密码</label>
+              <input id="pwdOld" type="password" autocomplete="current-password" required>
+            </div>
+            <div class="form-row">
+              <label for="pwdNew">新密码（至少 8 位）</label>
+              <input id="pwdNew" type="password" autocomplete="new-password" minlength="8" maxlength="128" required>
+            </div>
+            <div class="form-row">
+              <label for="pwdNew2">确认新密码</label>
+              <input id="pwdNew2" type="password" autocomplete="new-password" minlength="8" maxlength="128" required>
+            </div>
+            <div class="form-err" id="pwdErr"></div>
+            <div class="row" style="margin-top:10px">
+              <button type="submit" class="btn grad" id="pwdSubmit">确认修改</button>
+            </div>
+          </form>
+        </section>
+      </div>
+    </div>
   </main>
 </div>
 
@@ -1102,43 +1186,14 @@
   </div>
 </div>
 
-<!-- ===== 修改密码弹窗 ===== -->
-<div id="pwdModal" class="modal" hidden>
-  <form class="modal-card" id="pwdForm">
-    <div class="modal-head">
-      <span>修改密码</span>
-      <button type="button" class="modal-close" id="pwdClose" title="关闭">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
-      </button>
-    </div>
-    <div class="formfield">
-      <label for="pwdOld">原密码</label>
-      <input id="pwdOld" type="password" autocomplete="current-password" required>
-    </div>
-    <div class="formfield">
-      <label for="pwdNew">新密码（至少 8 位）</label>
-      <input id="pwdNew" type="password" autocomplete="new-password" minlength="8" maxlength="128" required>
-    </div>
-    <div class="formfield">
-      <label for="pwdNew2">确认新密码</label>
-      <input id="pwdNew2" type="password" autocomplete="new-password" minlength="8" maxlength="128" required>
-    </div>
-    <div class="pwd-err" id="pwdErr"></div>
-    <div class="pwd-actions">
-      <button type="button" class="btn" id="pwdCancel">取消</button>
-      <button type="submit" class="btn grad" id="pwdSubmit">确认修改</button>
-    </div>
-  </form>
-</div>
-
 <div class="toast" id="toast"></div>
 
 <script src="qrcode.js"></script>
 <script>
 (function () {
-  const BASE = location.pathname.replace(/\/+$/, ''); // '' or '/legacycode'
+  const BASE = location.pathname.replace(/\/+$/, ''); // '' or '/<security code>'
   const GI = 1024 * 1024 * 1024;
-  const VIEWS = ['home', 'clients', 'traffic', 'logs', 'config'];
+  const VIEWS = ['home', 'clients', 'traffic', 'logs', 'config', 'settings'];
   const RANGE_NAMES = { '1d': '近 1 天', '3d': '近 3 天', '7d': '近 7 天', '30d': '近 30 天', 'month': '本月', 'months': '按月（近 12 个月）' };
   const HOME_RANGE_NAMES = { '7d': '近 7 天', '30d': '近 30 天', 'month': '本月', 'months': '近 12 个月' };
   const STATUS_META = {
@@ -1325,7 +1380,6 @@
     closeDrawer();
     settleConfirm(false);
     closeQRModal();
-    $('pwdModal').hidden = true;
     setTimeout(() => $('loginUser').focus(), 50);
   }
 
@@ -1354,6 +1408,8 @@
       loadGlobalConfig();
       loadInbounds();
       loadSnapshots();
+    } else if (v === 'settings') {
+      renderSettings();
     }
   }
 
@@ -1381,6 +1437,7 @@
     else if (currentView === 'clients') renderClients();
     else if (currentView === 'traffic') loadTraffic(false);
     else if (currentView === 'logs') renderLogs(false);
+    else if (currentView === 'settings') renderSettings();
   }
 
   // ================= 首页 =================
@@ -2301,17 +2358,34 @@
     }
   }
 
-  function openPwdModal() {
-    $('pwdOld').value = '';
-    $('pwdNew').value = '';
-    $('pwdNew2').value = '';
-    $('pwdErr').textContent = '';
-    $('pwdSubmit').disabled = false;
-    $('pwdSubmit').textContent = '确认修改';
-    $('pwdModal').hidden = false;
-    setTimeout(() => $('pwdOld').focus(), 30);
+  // ================= 设置：安全码 / 登录密码 =================
+  function randomSecurityCode() {
+    const a = new Uint8Array(8);
+    if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(a);
+    else for (let i = 0; i < a.length; i++) a[i] = Math.floor(Math.random() * 256);
+    return Array.from(a).map(b => b.toString(16).padStart(2, '0')).join('');
   }
-  function closePwdModal() { $('pwdModal').hidden = true; }
+
+  function currentSecurityCode() {
+    const s = (state && state.settings) || {};
+    return s.security_code || String(s.base_path || '').replace(/^\/+|\/+$/g, '');
+  }
+
+  function currentPanelUrl() {
+    const code = currentSecurityCode();
+    return code ? location.origin + '/' + code + '/' : location.origin + '/';
+  }
+
+  function renderSettings() {
+    const s = (state && state.settings) || {};
+    const code = currentSecurityCode();
+    $('secCodeCurrent').textContent = code || '—';
+    $('secPanelUrl').textContent = code ? currentPanelUrl() : '—';
+    $('pwdAdminUser').textContent = s.admin_user || '管理员';
+    if (!$('secCodeInput').value && !$('secCodeInput').dataset.touched) {
+      $('secCodeInput').value = randomSecurityCode();
+    }
+  }
 
   async function restartXray(btn) {
     if (!(await confirmDialog({ title: '重启 Xray', message: '确定重启 Xray 吗？\n\n所有连接会断开约 1 秒。', confirmText: '确认重启' }))) return;
@@ -2368,11 +2442,7 @@
     loadHomeTraffic(true);
   });
 
-  // 密码弹窗
-  $('btnPwd').addEventListener('click', openPwdModal);
-  $('pwdClose').addEventListener('click', closePwdModal);
-  $('pwdCancel').addEventListener('click', closePwdModal);
-  $('pwdModal').addEventListener('click', (ev) => { if (ev.target === $('pwdModal')) closePwdModal(); });
+  // 设置：修改密码
   $('pwdForm').addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const oldP = $('pwdOld').value, newP = $('pwdNew').value, newP2 = $('pwdNew2').value;
@@ -2387,19 +2457,84 @@
     btn.disabled = true; btn.textContent = '提交中…';
     try {
       await api('/api/password', { method: 'POST', body: JSON.stringify({ old: oldP, 'new': newP }) });
-      closePwdModal();
+      $('pwdOld').value = ''; $('pwdNew').value = ''; $('pwdNew2').value = '';
       toast('密码已修改');
     } catch (e) {
+      if (e.status === 401) { showLogin(); return; }
       err.textContent = e.message || '修改失败';
     }
     btn.disabled = false; btn.textContent = '确认修改';
+  });
+
+  // 设置：安全码
+  $('secCodeInput').addEventListener('input', () => {
+    $('secCodeInput').dataset.touched = '1';
+    $('secCodeErr').textContent = '';
+  });
+  $('btnGenSecCode').addEventListener('click', () => {
+    $('secCodeInput').value = randomSecurityCode();
+    $('secCodeInput').dataset.touched = '1';
+    $('secCodeErr').textContent = '';
+    $('secCodeInput').focus();
+  });
+  $('btnCopySecCode').addEventListener('click', async () => {
+    const code = currentSecurityCode();
+    if (!code) return;
+    await copyText(code);
+    toast('安全码已复制');
+  });
+  $('btnCopyPanelUrl').addEventListener('click', async () => {
+    const url = currentPanelUrl();
+    if (!currentSecurityCode()) return;
+    await copyText(url);
+    toast('完整地址已复制');
+  });
+  $('btnSaveSecCode').addEventListener('click', async () => {
+    const err = $('secCodeErr');
+    err.textContent = '';
+    const input = $('secCodeInput');
+    const raw = input.value.trim().replace(/^\/+|\/+$/g, '');
+    if (!/^[A-Za-z0-9_-]{6,64}$/.test(raw)) {
+      err.textContent = '安全码需为 6-64 位字母、数字、下划线或连字符';
+      input.focus();
+      return;
+    }
+    if (raw.toLowerCase() === 'legacycode') {
+      err.textContent = '不能使用旧的固定安全码，请换一个随机安全码';
+      input.focus();
+      return;
+    }
+    const cur = currentSecurityCode();
+    if (raw === cur) {
+      err.textContent = '新安全码不能与当前安全码相同';
+      input.focus();
+      return;
+    }
+    if (!(await confirmDialog({
+      title: '修改面板安全码',
+      message: '确定把安全码从「' + cur + '」改为「' + raw + '」吗？\n\n保存后旧地址立即失效并自动跳转到新地址；其他浏览器/设备上的登录会话会失效，需要用新地址重新登录。\n\n请务必保存好新地址。',
+      confirmText: '保存并切换'
+    }))) return;
+    const btn = $('btnSaveSecCode');
+    btn.disabled = true; btn.textContent = '保存中…';
+    try {
+      const res = await api('/api/settings', { method: 'POST', body: JSON.stringify({ security_code: raw }) });
+      const target = (res.base_path || ('/' + raw)) + '/';
+      try { sessionStorage.setItem('xlpFlash', '安全码已修改，已切换到新地址'); } catch (e) {}
+      toast('安全码已修改，正在切换…');
+      setTimeout(() => { location.replace(target); }, 250);
+      return;
+    } catch (e) {
+      if (e.status === 401) { showLogin(); return; }
+      err.textContent = e.message || '修改失败';
+    }
+    btn.disabled = false; btn.textContent = '保存并切换';
   });
 
   document.addEventListener('keydown', (ev) => {
     if (ev.key !== 'Escape') return;
     if (!$('confirmModal').hidden) settleConfirm(false);
     else if (!$('qrModal').hidden) closeQRModal();
-    else if (!$('pwdModal').hidden) closePwdModal();
     else if (clientMenuId) closeClientMenu();
     else if (!$('drawerWrap').hidden) closeDrawer();
   });
@@ -2907,6 +3042,10 @@
     $('btnSaveInbounds').disabled = false;
   });
 
+  try {
+    const flash = sessionStorage.getItem('xlpFlash');
+    if (flash) { sessionStorage.removeItem('xlpFlash'); setTimeout(() => toast(flash), 300); }
+  } catch (e) {}
   refresh();
 })();
 </script>

@@ -511,7 +511,7 @@ func (p *Panel) handleSnapshots(w http.ResponseWriter, r *http.Request) {
 }
 
 func (p *Panel) handleSnapshotItem(w http.ResponseWriter, r *http.Request) {
-	rest := strings.TrimPrefix(r.URL.Path, p.State.Settings.PanelBasePath+"/api/snapshots/")
+	rest := strings.TrimPrefix(r.URL.Path, "/api/snapshots/")
 	parts := strings.SplitN(rest, "/", 2)
 	if len(parts) != 2 || parts[1] != "restore" {
 		writeErr(w, http.StatusNotFound, "unknown action")

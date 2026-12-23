@@ -399,7 +399,7 @@ func TestBackupAndSnapshots(t *testing.T) {
 	p.State.Settings.AdminUser = "cloud-new"
 
 	rr = httptest.NewRecorder()
-	p.handleSnapshotItem(rr, httptest.NewRequest("POST", "/panel/api/snapshots/"+snapResp.ID+"/restore", strings.NewReader("{}")))
+	p.handleSnapshotItem(rr, httptest.NewRequest("POST", "/api/snapshots/"+snapResp.ID+"/restore", strings.NewReader("{}")))
 	if rr.Code != 200 {
 		t.Fatalf("restore snapshot status %d: %s", rr.Code, rr.Body.String())
 	}

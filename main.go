@@ -53,6 +53,7 @@ func main() {
 		log.Fatalf("load state %s: %v", *statePath, err)
 	}
 	normalizeSettings(&st.Settings)
+	_, codeGenerated := ensureSecurityCode(&st.Settings)
 
 	trafficPath := envOr("PANEL_TRAFFIC", filepath.Join(filepath.Dir(*statePath), "traffic_history.json"))
 	traffic := loadTrafficStore(trafficPath)
@@ -64,8 +65,14 @@ func main() {
 		traffic:    traffic,
 		loginFails: map[string][]time.Time{},
 	}
+	if codeGenerated {
+		if err := p.saveLocked(); err != nil {
+			log.Fatalf("save generated security code to %s: %v", *statePath, err)
+		}
+	}
 
 	log.Printf("xray-lite-panel starting: state=%s traffic_history=%s xray=%q", *statePath, trafficPath, p.xray.Status().Version)
+	logPanelSecurityCode(st.Settings.PanelBasePath, codeGenerated)
 	if err := p.reload("startup"); err != nil {
 		log.Fatalf("initial config apply: %v", err)
 	}

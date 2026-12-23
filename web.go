@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net"
 	"net/http"
 	"net/url"
@@ -75,12 +76,19 @@ func clientIP(r *http.Request) string {
 	return host
 }
 
-func (p *Panel) cookiePath() string {
-	base := strings.TrimRight(p.State.Settings.PanelBasePath, "/")
+func cookiePathForBase(base string) string {
+	base = strings.TrimRight(base, "/")
 	if base == "" {
 		return "/"
 	}
 	return base + "/"
+}
+
+func (p *Panel) cookiePath() string {
+	p.mu.Lock()
+	base := p.State.Settings.PanelBasePath
+	p.mu.Unlock()
+	return cookiePathForBase(base)
 }
 
 func (p *Panel) signSession(user string, exp int64) string {
@@ -152,11 +160,13 @@ func (p *Panel) originCheck(next http.Handler) http.Handler {
 	})
 }
 
-// webHandler builds the panel HTTP handler (mounted under PanelBasePath).
+// webHandler builds the panel HTTP handler. Routes are registered without the
+// base path; basePathMiddleware resolves the current PanelBasePath per request
+// so changing the security code in the UI takes effect immediately without a
+// restart.
 func (p *Panel) webHandler() http.Handler {
-	base := p.State.Settings.PanelBasePath
 	mux := http.NewServeMux()
-	h := func(path string, f http.HandlerFunc) { mux.HandleFunc(base+path, f) }
+	h := func(path string, f http.HandlerFunc) { mux.HandleFunc(path, f) }
 
 	h("/", p.handleIndex)
 	h("/api/login", p.handleLogin)
@@ -177,16 +187,49 @@ func (p *Panel) webHandler() http.Handler {
 	h("/api/snapshots", p.auth(p.handleSnapshots))
 	h("/api/snapshots/", p.auth(p.handleSnapshotItem))
 	h("/qrcode.js", p.handleQRCodeJS)
-	return p.originCheck(mux)
+	return p.originCheck(p.basePathMiddleware(mux))
+}
+
+// basePathMiddleware serves the panel only under the current security code.
+// Requests under an old code (or at /) get a 404; the inner mux always sees
+// paths relative to the base, e.g. /api/settings or /.
+func (p *Panel) basePathMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p.mu.Lock()
+		base := strings.TrimRight(p.State.Settings.PanelBasePath, "/")
+		p.mu.Unlock()
+		if base == "" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		path := r.URL.Path
+		if path == base {
+			if r.Method == http.MethodGet || r.Method == http.MethodHead {
+				target := base + "/"
+				if r.URL.RawQuery != "" {
+					target += "?" + r.URL.RawQuery
+				}
+				http.Redirect(w, r, target, http.StatusFound)
+				return
+			}
+			http.NotFound(w, r)
+			return
+		}
+		if !strings.HasPrefix(path, base+"/") {
+			http.NotFound(w, r)
+			return
+		}
+		u := *r.URL
+		u.Path = strings.TrimPrefix(path, base)
+		u.RawPath = ""
+		r2 := r.Clone(r.Context())
+		r2.URL = &u
+		next.ServeHTTP(w, r2)
+	})
 }
 
 func (p *Panel) handleIndex(w http.ResponseWriter, r *http.Request) {
-	base := p.State.Settings.PanelBasePath
-	if base != "" && r.URL.Path == base {
-		http.Redirect(w, r, base+"/", http.StatusFound)
-		return
-	}
-	if r.URL.Path != base+"/" {
+	if r.URL.Path != "/" {
 		http.NotFound(w, r)
 		return
 	}
@@ -332,7 +375,8 @@ func (p *Panel) handleOverview(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	settings := map[string]any{
-		"base_path": s.PanelBasePath, "public_host": s.PublicHost, "sub_base": subBase,
+		"base_path": s.PanelBasePath, "security_code": securityCodeFromBasePath(s.PanelBasePath),
+		"admin_user": s.AdminUser, "public_host": s.PublicHost, "sub_base": subBase,
 		"sub_public_base": s.SubPublicBase, "sub_path": s.SubPath,
 		"node_host": s.NodeHost, "node_host_effective": nodeHostForSettings(s),
 		"panel_listen": s.PanelListen, "sub_listen": s.SubListen,
@@ -542,7 +586,7 @@ func (p *Panel) handleClientItem(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	rest := strings.TrimPrefix(r.URL.Path, p.State.Settings.PanelBasePath+"/api/clients/")
+	rest := strings.TrimPrefix(r.URL.Path, "/api/clients/")
 	parts := strings.SplitN(rest, "/", 2)
 	id := parts[0]
 	action := ""
@@ -834,8 +878,10 @@ func (p *Panel) handleQRCodeJS(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(qrcodeJS)
 }
 
-// handleSettings lets the admin change panel settings (currently the
-// subscription public URL base).
+// handleSettings lets the admin change panel settings: the subscription
+// public URL base, node host and (when posted) the panel security code.
+// Changing the security code also rotates SessionSecret and re-issues the
+// current browser's session cookie for the new path.
 func (p *Panel) handleSettings(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
 		p.mu.Lock()
@@ -846,6 +892,8 @@ func (p *Panel) handleSettings(w http.ResponseWriter, r *http.Request) {
 			"sub_base":            subBaseForSettings(s),
 			"node_host":           s.NodeHost,
 			"node_host_effective": nodeHostForSettings(s),
+			"security_code":       securityCodeFromBasePath(s.PanelBasePath),
+			"base_path":           s.PanelBasePath,
 		})
 		return
 	}
@@ -856,12 +904,16 @@ func (p *Panel) handleSettings(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		SubPublicBase *string `json:"sub_public_base"`
 		NodeHost      *string `json:"node_host"`
+		SecurityCode  *string `json:"security_code"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&req); err != nil {
 		writeErr(w, http.StatusBadRequest, "请求格式错误")
 		return
 	}
+
 	p.mu.Lock()
+	oldSettings := p.State.Settings
+	next := oldSettings
 	if req.SubPublicBase != nil {
 		v := strings.TrimRight(strings.TrimSpace(*req.SubPublicBase), "/")
 		if v != "" {
@@ -872,7 +924,7 @@ func (p *Panel) handleSettings(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		p.State.Settings.SubPublicBase = v
+		next.SubPublicBase = v
 	}
 	if req.NodeHost != nil {
 		v := strings.TrimSpace(*req.NodeHost)
@@ -881,15 +933,59 @@ func (p *Panel) handleSettings(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusBadRequest, "线路地址需为纯域名或 IP（不要带 http://、端口、路径）")
 			return
 		}
-		p.State.Settings.NodeHost = v
+		next.NodeHost = v
 	}
-	_ = p.saveLocked()
+	newCode := ""
+	if req.SecurityCode != nil {
+		raw := securityCodeFromBasePath(*req.SecurityCode)
+		if !securityCodeRe.MatchString(raw) {
+			p.mu.Unlock()
+			writeErr(w, http.StatusBadRequest, "安全码需为 6-64 位字母、数字、下划线或连字符")
+			return
+		}
+		if strings.EqualFold(raw, legacyPanelSecurityCode) {
+			p.mu.Unlock()
+			writeErr(w, http.StatusBadRequest, "不能使用旧的固定安全码，请换一个随机安全码")
+			return
+		}
+		if raw == securityCodeFromBasePath(oldSettings.PanelBasePath) {
+			p.mu.Unlock()
+			writeErr(w, http.StatusBadRequest, "新安全码不能与当前安全码相同")
+			return
+		}
+		newCode = raw
+		next.PanelBasePath = "/" + raw
+		next.SessionSecret = randomHex(32)
+	}
+	p.State.Settings = next
+	if err := p.saveLocked(); err != nil {
+		p.State.Settings = oldSettings
+		p.mu.Unlock()
+		writeErr(w, http.StatusInternalServerError, "保存设置失败")
+		return
+	}
 	base := subBaseForSettings(p.State.Settings)
 	nodeHost := nodeHostForSettings(p.State.Settings)
 	nodeHostRaw := p.State.Settings.NodeHost
+	panelBase := p.State.Settings.PanelBasePath
+	user := p.State.Settings.AdminUser
 	p.mu.Unlock()
+
+	if newCode != "" {
+		exp := time.Now().Add(sessionTTL).Unix()
+		http.SetCookie(w, &http.Cookie{
+			Name:     sessionCookie,
+			Value:    p.signSession(user, exp),
+			Path:     cookiePathForBase(panelBase),
+			HttpOnly: true,
+			SameSite: http.SameSiteStrictMode,
+			MaxAge:   int(sessionTTL.Seconds()),
+		})
+		log.Printf("面板安全码已更新: %s/", panelBase)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok": true, "sub_base": base, "node_host": nodeHostRaw, "node_host_effective": nodeHost,
+		"security_code": securityCodeFromBasePath(panelBase), "base_path": panelBase,
 	})
 }
 

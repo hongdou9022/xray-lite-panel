@@ -29,7 +29,7 @@
 ```
 ┌──────────────────────────── 容器（host 网络） ────────────────────────────┐
 │  ENTRYPOINT: /app/panel（PID 1）                                          │
-│    ├─ 2053 管理面板 HTTP（/<安全码>/）                                  │
+│    ├─ 2053 管理面板 HTTP（/<安全码>/，首次启动自动生成并写入容器日志）       │
 │    ├─ 2096 订阅 HTTP（/sub/<token>）                                      │
 │    ├─ 每 20s 轮询 StatsService 统计流量；到期/超额时自动重建配置并重载       │
 │    └─ 子进程: /usr/bin/xray -config /etc/xray/config.json                 │
@@ -91,7 +91,7 @@ docker run --rm --entrypoint /app/panel ghcr.io/hongdou9022/xray-lite-panel:late
     "admin_pass_hash": "$2a$10$....",          // 上面的 -hash-password 输出
     "session_secret": "<64位随机hex>",           // 可随意随机：openssl rand -hex 32
     "panel_listen": ":2053",
-    "panel_base_path": "/yourpath",             // 面板 URL 前缀，留空则挂在 /
+    "panel_base_path": "",                      // 面板 URL 前缀；留空则首次启动自动生成随机安全码（也可自定义 /yourpath）
     "sub_listen": ":2096",
     "sub_path": "/sub/",
     "public_host": "你的服务器IP或域名",
@@ -149,8 +149,24 @@ docker run --rm --entrypoint /app/panel ghcr.io/hongdou9022/xray-lite-panel:late
 }
 ```
 
-启动后访问 `http://<public_host>:2053<panel_base_path>/` 登录面板。
+启动后查看容器日志获取自动生成的安全码：
 
+```bash
+docker logs xray 2>&1 | grep -E '面板安全码|PANEL_SECURITY_CODE'
+```
+
+日志会打印：
+
+```text
+已自动生成面板安全码: <16位随机串>
+PANEL_SECURITY_CODE=<16位随机串>
+面板访问路径: /<16位随机串>/
+```
+
+然后访问 `http://<public_host>:2053/<安全码>/` 登录面板。
+
+- 安全码在首次启动时自动生成并保存到 `panel.json`；从旧版本升级时若检测到旧的固定路径 `/legacycode`，也会自动换成随机安全码（重启容器后在日志里查看新路径）。
+- 登录面板后可在右侧导航的「设置」页签里修改安全码和登录密码；修改安全码会立即切换路由（无需重启容器）、轮换 Session 密钥并让旧的登录会话失效，当前浏览器会自动跳转到新地址。
 - 客户端 `status` 计算顺序：`disabled`（手动停用）→ `expired`（到期）→ `quota`（超额）→ `active`。只有 `active` 的客户端会写进 Xray 配置并出现在订阅里；订阅对非 active 返回 `403`，客户端刷新订阅就会停用该节点。
 - 修改配置/客户端后：写临时文件 → `xray -test -config` 校验 → 原子替换 `config.json` → SIGTERM 旧子进程 → 启动新子进程。校验失败会回滚内存状态并保持旧配置继续运行。
 
@@ -178,7 +194,7 @@ docker run --rm --entrypoint /app/panel ghcr.io/hongdou9022/xray-lite-panel:late
 | POST | `/api/xray/restart` | 重启 Xray 子进程 |
 | POST | `/api/password` | `{old,new}` 修改密码（同时轮换 Session 密钥） |
 | GET | `/api/config` | 查看当前生成的 Xray 配置（含敏感信息，仅管理员） |
-| GET/POST | `/api/settings` | `{sub_public_base}` 订阅地址前缀（如 `https://xrsub.example.com:8443`，留空恢复默认）；`{node_host}` 订阅/分享链接里的线路地址域名（留空 = 公网 IP） |
+| GET/POST | `/api/settings` | GET 返回 `security_code` / `base_path` / 订阅前缀等；POST 支持 `{sub_public_base}` 订阅地址前缀（如 `https://xrsub.example.com:8443`，留空恢复默认）、`{node_host}` 线路地址域名（留空 = 公网 IP）、`{security_code}` 修改面板安全码（6–64 位字母/数字/下划线/连字符；保存后旧路径立即 404，并返回新 Session Cookie） |
 | GET | `/api/traffic?range=1d\|3d\|7d\|30d\|month\|months&client=all\|<id>` | 流量历史曲线数据、范围内汇总、各客户端汇总与近 12 个月月度统计 |
 | GET/POST | `/api/global-config` | 编辑 `log / dns / routing / outbounds` 原始 JSON 段；POST `{reset:true}` 恢复默认 |
 | GET/POST | `/api/inbounds` | 读取 / 替换入站定义 JSON 数组（Reality 参数、sockopt、share 等） |
@@ -197,6 +213,7 @@ CI 使用 `golang:1.23-alpine` 构建，运行阶段直接 `FROM teddysun/xray:l
 
 ## 安全说明
 
+- 面板安全码（URL 前缀）只是额外的一层隐蔽入口，不能替代登录密码；请同时使用强密码并启用 HTTPS。
 - 面板与订阅默认走 **HTTP 明文**，公网使用时建议：限制 2053/2096 来源 IP，或前面套 Nginx/Caddy HTTPS；不要把面板端口暴露成无密码访问（本来就有登录）。
 - `panel.json` 含 Reality 私钥、客户端 UUID 与订阅 token，权限务必 `600`，不要提交到任何仓库。
 - 面板导出的备份文件同样包含 Reality 私钥、UUID、订阅 token 与管理员密码哈希；只在需要时通过 HTTPS 下载并妥善保管，不要放到公开仓库或公开网盘。`snapshots/` 与 `panel.json` 同目录，建议权限 `700/600`。

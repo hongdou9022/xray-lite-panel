@@ -8,7 +8,7 @@
 - 客户端管理：添加 / 启用 / 停用 / 删除；按 **到期时间** 与 **流量上限** 自动下线，也可以在网页上一键停用让订阅立即失效
 - 每客户独立订阅链接：`<前缀><sub_path><token>`，默认输出 v2rayN 兼容的 base64，加 `?format=clash` 输出 Clash Meta YAML，`?format=json` 输出结构化 JSON；附带 `Subscription-Userinfo` 流量/到期头
 - **订阅地址前缀可自定义**：在面板里填写 `https://xrsub.example.com:8443` 这类前缀（例如 Caddy/反代后的地址），所有客户端的订阅链接立即替换为该前缀
-- **二维码 / 分享链接**：客户端列表每行可弹出订阅二维码（内嵌离线二维码库，不依赖外网 CDN），方便手机扫码导入
+- **临时二维码 / 分享链接**：客户端列表每行可弹出订阅二维码（内嵌离线二维码库，不依赖外网 CDN）；二维码内是短时有效的临时链接（默认 1 分钟，可选 1/3/5/10 分钟），到期后服务端返回 410 失效，扫码链接会重定向到正式订阅地址，方便手机扫码导入又不会留下永久二维码
 - **每客户流量统计**：上下行分开统计并展示（↑ 上行 / ↓ 下行 / 总量 / 上限 / 使用比例）
 - **流量历史图表**：按客户端 / 全部客户查看 1 天、3 天、7 天、30 天、本月、按月（近 12 个月）的上下行堆叠柱状图与汇总表；历史持久化到 `/etc/xray/traffic_history.json`（每小时/每天/每月分桶，从升级后开始累计）
 - **订阅分组名 / 线路别名可改**：每个客户端可设置分组名（默认=客户端名称），订阅链接自动附带 `?remarks=<分组名>`，v2rayN 等客户端导入订阅时直接以该名称建分组；还可单独设置线路别名（节点在客户端里显示的名称，默认=客户端名称，不影响 Xray 统计用的客户端名称/email）
@@ -168,6 +168,7 @@ docker run --rm --entrypoint /app/panel ghcr.io/hongdou9022/xray-lite-panel:late
 | POST | `/api/clients/<id>/reset-usage` | 清零当前配额周期已用流量（保留历史与原始计数） |
 | POST | `/api/clients/<id>/renew` | `{days}` 续期有限有效期客户端（过期则从当前时间起算） |
 | POST | `/api/clients/<id>/rotate` | 重新生成 UUID + 订阅 token，旧链接与已导入配置立即失效 |
+| POST | `/api/clients/<id>/qr` | `{ttl}`（10–3600 秒，默认 60）生成短时二维码链接，返回 `{url,ttl,expires_at,server_time}`；扫描 `<sub_base>q/<token>` 在有效期内 302 到正式订阅 URL，过期返回 410 |
 | POST | `/api/clients/<id>/delete` | 删除 |
 | GET | `/api/backup` | 下载完整备份 JSON（状态 + 流量历史，含敏感信息，仅管理员） |
 | POST | `/api/backup/restore` | 导入备份；保留当前管理员/监听/Xray 路径，自动先快照，失败回滚 |
@@ -183,7 +184,7 @@ docker run --rm --entrypoint /app/panel ghcr.io/hongdou9022/xray-lite-panel:late
 | GET/POST | `/api/inbounds` | 读取 / 替换入站定义 JSON 数组（Reality 参数、sockopt、share 等） |
 | GET | `/qrcode.js` | 面板内嵌的离线二维码生成库 |
 
-订阅路径支持 `?format=base64`（默认）/ `?format=clash` / `?format=json`。`routing.rules` 中若缺少 `api` 规则，面板会自动补在第一条，保证流量统计可用。
+订阅路径支持 `?format=base64`（默认）/ `?format=clash` / `?format=json`。`routing.rules` 中若缺少 `api` 规则，面板会自动补在第一条，保证流量统计可用。临时二维码路径 `<sub_base>q/<token>` 同样支持这些 format 参数并会带到重定向后的正式订阅 URL；二维码 token 用面板 Session 密钥 HMAC 签名并带过期时间，无需额外存储，重启面板不会让未过期二维码失效。
 
 ## 本地构建
 

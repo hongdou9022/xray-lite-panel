@@ -85,7 +85,13 @@ func (p *Panel) subHandler() http.Handler {
 		host := nodeHostForSettings(p.State.Settings)
 		token := ""
 		if strings.HasPrefix(r.URL.Path, sp) {
-			token = strings.Trim(strings.TrimPrefix(r.URL.Path, sp), "/")
+			rest := strings.Trim(strings.TrimPrefix(r.URL.Path, sp), "/")
+			if strings.HasPrefix(rest, "q/") {
+				p.mu.Unlock()
+				p.handleQRShareRedirect(w, r, strings.TrimPrefix(rest, "q/"))
+				return
+			}
+			token = rest
 		}
 		var client Client
 		var def InboundDef

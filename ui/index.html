@@ -453,10 +453,20 @@
   .modal-close:hover { color: #fff; }
   #qrBox { display: flex; justify-content: center; margin: 8px auto 12px; background: #fff; border-radius: 12px; padding: 12px; width: max-content; max-width: 100%; }
   #qrBox svg { width: 220px; height: 220px; display: block; }
-  .qr-url { font-size: 11.5px; color: var(--muted); word-break: break-all; background: rgba(6, 10, 22, .65); border: 1px solid var(--border-soft); border-radius: 9px; padding: 8px 10px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; line-height: 1.55; }
+  #qrBox .qr-msg { width: 220px; height: 220px; display: flex; align-items: center; justify-content: center; text-align: center; padding: 16px; color: #374151; font-size: 13px; font-weight: 600; line-height: 1.7; }
+  #qrBox .qr-msg-dead { color: #dc2626; }
+  .qr-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 10px; font-size: 12px; color: var(--muted); }
+  .qr-meta .grow { flex: 1; }
+  .qr-expiry { color: #7dd3fc; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .qr-expiry.warn { color: #fbbf24; }
+  .qr-expiry.dead { color: #f87171; }
+  .qr-ttl { display: inline-flex; align-items: center; gap: 6px; }
+  .qr-ttl select { height: 30px; border-radius: 8px; border: 1px solid var(--border); background: rgba(6, 10, 22, .65); color: var(--text); padding: 0 6px; font-size: 12px; }
   .qr-links { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
   .qr-links a { font-size: 11.5px; color: #cfd8ff; text-decoration: none; border: 1px solid var(--border); background: rgba(15, 23, 43, .7); padding: 5px 10px; border-radius: 8px; }
   .qr-links a:hover { border-color: rgba(124, 92, 255, .45); color: #fff; }
+  .qr-links a.disabled { opacity: .35; pointer-events: none; }
+  .qr-url { font-size: 11.5px; color: var(--muted); word-break: break-all; background: rgba(6, 10, 22, .65); border: 1px solid var(--border-soft); border-radius: 9px; padding: 8px 10px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; line-height: 1.55; }
   .formfield { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; }
   .formfield label { font-size: 11.5px; color: var(--muted); }
   .formfield input { width: 100%; height: 38px; border-radius: 9px; border: 1px solid var(--border); background: rgba(6, 10, 22, .65); padding: 0 11px; outline: none; font-size: 13px; }
@@ -1050,6 +1060,19 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
       </button>
     </div>
+    <div class="qr-meta">
+      <span class="qr-expiry" id="qrExpiry">正在生成…</span>
+      <span class="grow"></span>
+      <label class="qr-ttl" for="qrTTL">有效期
+        <select id="qrTTL">
+          <option value="60" selected>1 分钟</option>
+          <option value="180">3 分钟</option>
+          <option value="300">5 分钟</option>
+          <option value="600">10 分钟</option>
+        </select>
+      </label>
+      <button type="button" class="btn sm" id="qrRegen">重新生成</button>
+    </div>
     <div id="qrBox"></div>
     <div class="qr-url" id="qrUrl"></div>
     <div class="qr-links">
@@ -1161,6 +1184,10 @@
   let logLevel = 'all';
   let logAutoScroll = true;
   let lastLogsSig = '';
+  let qrTimer = null;
+  let qrSeq = 0;
+  let qrClientId = null;
+  let qrDeadlineMs = 0;
 
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1277,7 +1304,7 @@
     refreshTimer = null;
     closeClientMenu();
     closeDrawer();
-    $('qrModal').hidden = true;
+    closeQRModal();
     $('pwdModal').hidden = true;
     setTimeout(() => $('loginUser').focus(), 50);
   }
@@ -2143,22 +2170,95 @@
   }
 
   // ================= 二维码 / 密码弹窗 =================
-  function showQR(c) {
-    $('qrTitle').textContent = '订阅二维码 · ' + c.name;
-    $('qrUrl').textContent = c.sub_url;
+  function clearQRTimer() {
+    if (qrTimer) { clearInterval(qrTimer); qrTimer = null; }
+  }
+  function closeQRModal() {
+    qrSeq++;
+    clearQRTimer();
+    qrClientId = null;
+    qrDeadlineMs = 0;
+    $('qrModal').hidden = true;
+  }
+  function setQRLinks(url) {
+    const links = [
+      ['qrLinkBase', url],
+      ['qrLinkClash', url ? url + (url.indexOf('?') >= 0 ? '&' : '?') + 'format=clash' : ''],
+      ['qrLinkJson', url ? url + (url.indexOf('?') >= 0 ? '&' : '?') + 'format=json' : '']
+    ];
+    links.forEach(([id, href]) => {
+      const el = $(id);
+      if (href) {
+        el.href = href;
+        el.classList.remove('disabled');
+        el.removeAttribute('aria-disabled');
+      } else {
+        el.removeAttribute('href');
+        el.classList.add('disabled');
+        el.setAttribute('aria-disabled', 'true');
+      }
+    });
+  }
+  function renderQRSvg(url) {
     $('qrBox').innerHTML = '';
     try {
       const qr = qrcode(0, 'M');
-      qr.addData(c.sub_url);
+      qr.addData(url);
       qr.make();
       $('qrBox').innerHTML = qr.createSvgTag({ cellSize: 5, margin: 12, scalable: true });
     } catch (e) {
-      $('qrBox').textContent = '二维码生成失败: ' + e.message;
+      $('qrBox').innerHTML = '<div class="qr-msg qr-msg-dead">二维码生成失败<br>' + esc(e.message) + '</div>';
     }
-    $('qrLinkBase').href = c.sub_url;
-    $('qrLinkClash').href = c.sub_url_clash || (c.sub_url + (c.sub_url.indexOf('?') >= 0 ? '&' : '?') + 'format=clash');
-    $('qrLinkJson').href = c.sub_url_json || (c.sub_url + (c.sub_url.indexOf('?') >= 0 ? '&' : '?') + 'format=json');
+    $('qrUrl').textContent = url;
+    setQRLinks(url);
+  }
+  function markQRExpired() {
+    clearQRTimer();
+    $('qrBox').innerHTML = '<div class="qr-msg qr-msg-dead">二维码已失效<br>请点击「重新生成」</div>';
+    $('qrUrl').textContent = '临时分享链接已失效，请重新生成二维码';
+    const exp = $('qrExpiry');
+    exp.textContent = '已失效';
+    exp.className = 'qr-expiry dead';
+    setQRLinks(null);
+  }
+  function updateQRCountdown() {
+    if (!qrClientId) return;
+    const left = Math.ceil((qrDeadlineMs - Date.now()) / 1000);
+    if (left <= 0) { markQRExpired(); return; }
+    const m = Math.floor(left / 60), s = left % 60;
+    const exp = $('qrExpiry');
+    exp.textContent = m > 0 ? ('有效 ' + m + ' 分 ' + String(s).padStart(2, '0') + ' 秒') : ('有效 ' + s + ' 秒');
+    exp.className = 'qr-expiry' + (left <= 10 ? ' warn' : '');
+  }
+  async function showQR(c) {
+    const seq = ++qrSeq;
+    clearQRTimer();
+    qrClientId = c.id;
+    qrDeadlineMs = 0;
+    $('qrTitle').textContent = '订阅二维码 · ' + c.name;
     $('qrModal').hidden = false;
+    $('qrExpiry').textContent = '正在生成…';
+    $('qrExpiry').className = 'qr-expiry';
+    $('qrBox').innerHTML = '<div class="qr-msg">正在生成临时二维码…</div>';
+    $('qrUrl').textContent = '';
+    setQRLinks('');
+    const ttl = parseInt($('qrTTL').value, 10) || 60;
+    try {
+      const res = await api('/api/clients/' + encodeURIComponent(c.id) + '/qr', { method: 'POST', body: JSON.stringify({ ttl }) });
+      if (seq !== qrSeq || $('qrModal').hidden) return;
+      renderQRSvg(res.url);
+      qrDeadlineMs = Date.now() + Math.max(0, res.expires_at - res.server_time) * 1000;
+      updateQRCountdown();
+      if (qrDeadlineMs > Date.now()) qrTimer = setInterval(updateQRCountdown, 250);
+    } catch (e) {
+      if (seq !== qrSeq) return;
+      if (e.status === 401) { closeQRModal(); showLogin(); return; }
+      $('qrBox').innerHTML = '<div class="qr-msg qr-msg-dead">生成失败<br>' + esc(e.message || '请稍后重试') + '</div>';
+      const exp = $('qrExpiry');
+      exp.textContent = '生成失败';
+      exp.className = 'qr-expiry dead';
+      setQRLinks(null);
+    }
   }
 
   function openPwdModal() {
@@ -2257,7 +2357,7 @@
 
   document.addEventListener('keydown', (ev) => {
     if (ev.key !== 'Escape') return;
-    if (!$('qrModal').hidden) $('qrModal').hidden = true;
+    if (!$('qrModal').hidden) closeQRModal();
     else if (!$('pwdModal').hidden) closePwdModal();
     else if (clientMenuId) closeClientMenu();
     else if (!$('drawerWrap').hidden) closeDrawer();
@@ -2652,8 +2752,18 @@
   });
 
   // 二维码弹窗
-  $('qrClose').addEventListener('click', () => { $('qrModal').hidden = true; });
-  $('qrModal').addEventListener('click', (ev) => { if (ev.target === $('qrModal')) $('qrModal').hidden = true; });
+  $('qrClose').addEventListener('click', closeQRModal);
+  $('qrModal').addEventListener('click', (ev) => { if (ev.target === $('qrModal')) closeQRModal(); });
+  $('qrRegen').addEventListener('click', () => {
+    if (!state || !qrClientId) return;
+    const c = state.clients.find(x => x.id === qrClientId);
+    if (c) showQR(c);
+  });
+  $('qrTTL').addEventListener('change', () => {
+    if ($('qrModal').hidden || !state || !qrClientId) return;
+    const c = state.clients.find(x => x.id === qrClientId);
+    if (c) showQR(c);
+  });
 
   // 流量统计
   $('trafficRanges').addEventListener('click', (ev) => {

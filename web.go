@@ -558,6 +558,8 @@ func (p *Panel) handleClientItem(w http.ResponseWriter, r *http.Request) {
 		p.handleClientRenew(w, r, id)
 	case "rotate":
 		p.handleClientRotate(w, r, id)
+	case "qr":
+		p.handleClientQRShare(w, r, id)
 	case "delete":
 		p.handleClientDelete(w, r, id)
 	default:

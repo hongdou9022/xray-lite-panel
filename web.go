@@ -943,11 +943,6 @@ func (p *Panel) handleSettings(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusBadRequest, "安全码需为 6-64 位字母、数字、下划线或连字符")
 			return
 		}
-		if strings.EqualFold(raw, legacyPanelSecurityCode) {
-			p.mu.Unlock()
-			writeErr(w, http.StatusBadRequest, "不能使用旧的固定安全码，请换一个随机安全码")
-			return
-		}
 		if raw == securityCodeFromBasePath(oldSettings.PanelBasePath) {
 			p.mu.Unlock()
 			writeErr(w, http.StatusBadRequest, "新安全码不能与当前安全码相同")

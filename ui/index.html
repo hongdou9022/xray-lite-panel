@@ -2499,11 +2499,6 @@
       input.focus();
       return;
     }
-    if (raw.toLowerCase() === 'legacycode') {
-      err.textContent = '不能使用旧的固定安全码，请换一个随机安全码';
-      input.focus();
-      return;
-    }
     const cur = currentSecurityCode();
     if (raw === cur) {
       err.textContent = '新安全码不能与当前安全码相同';

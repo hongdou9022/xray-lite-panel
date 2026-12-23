@@ -10,7 +10,7 @@ import (
 )
 
 func TestEnsureSecurityCodeGeneration(t *testing.T) {
-	for _, base := range []string{"", "/", "/legacycode", "/LEGACYCODE"} {
+	for _, base := range []string{"", "/"} {
 		s := Settings{PanelBasePath: base}
 		code, generated := ensureSecurityCode(&s)
 		if !generated {
@@ -28,9 +28,13 @@ func TestEnsureSecurityCodeGeneration(t *testing.T) {
 		}
 	}
 
-	custom := Settings{PanelBasePath: "/KeepCode_123"}
-	if code, generated := ensureSecurityCode(&custom); generated || code != "KeepCode_123" || custom.PanelBasePath != "/KeepCode_123" {
-		t.Fatalf("custom code should be kept: code=%q generated=%v path=%q", code, generated, custom.PanelBasePath)
+	// Existing paths (including the old /legacycode) must survive upgrades.
+	for _, base := range []string{"/KeepCode_123", "/legacycode", "/LEGACYCODE"} {
+		s := Settings{PanelBasePath: base}
+		code, generated := ensureSecurityCode(&s)
+		if generated || "/"+code != base || s.PanelBasePath != base {
+			t.Fatalf("existing path %q must be preserved: code=%q generated=%v path=%q", base, code, generated, s.PanelBasePath)
+		}
 	}
 }
 
@@ -73,7 +77,6 @@ func TestSecurityCodeChangeWebHandler(t *testing.T) {
 	for _, tc := range []struct{ body, want string }{
 		{`{"security_code":"short"}`, "6-64"},
 		{`{"security_code":"bad/code"}`, "6-64"},
-		{`{"security_code":"legacycode"}`, "旧的固定安全码"},
 		{`{"security_code":"oldcode01"}`, "不能与当前安全码相同"},
 	} {
 		rr := do("POST", "/oldcode01/api/settings", tc.body, oldCookie)
@@ -137,5 +140,17 @@ func TestSecurityCodeChangeWebHandler(t *testing.T) {
 	rr = do("POST", "/newcode_123/api/clients/not-found/unknown", `{}`, newCookie)
 	if rr.Code != 404 || !strings.Contains(rr.Body.String(), "unknown action") {
 		t.Fatalf("client item routing status=%d body=%s", rr.Code, rr.Body.String())
+	}
+
+	// Setting the legacy path explicitly is still allowed (never force-rotated).
+	rr = do("POST", "/newcode_123/api/settings", `{"security_code":"legacycode"}`, newCookie)
+	if rr.Code != 200 || !strings.Contains(rr.Body.String(), `"base_path":"/legacycode"`) {
+		t.Fatalf("set legacy path status=%d body=%s", rr.Code, rr.Body.String())
+	}
+	if rr := do("GET", "/legacycode/", "", nil); rr.Code != 200 {
+		t.Fatalf("legacy path status after explicit set = %d", rr.Code)
+	}
+	if code, generated := ensureSecurityCode(&p.State.Settings); generated || code != "legacycode" {
+		t.Fatalf("ensureSecurityCode changed explicit legacy path: code=%q generated=%v", code, generated)
 	}
 }

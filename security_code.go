@@ -6,11 +6,6 @@ import (
 	"strings"
 )
 
-// legacyPanelSecurityCode was the old hard-coded panel URL prefix. Existing
-// installations still using it are transparently migrated to a random code on
-// startup; it is also rejected when the admin sets a new code in the UI.
-const legacyPanelSecurityCode = "legacycode"
-
 var securityCodeRe = regexp.MustCompile(`^[A-Za-z0-9_-]{6,64}$`)
 
 func securityCodeFromBasePath(base string) string {
@@ -21,19 +16,20 @@ func generateSecurityCode() string {
 	return randomHex(8) // 16 lowercase hex chars, 64 bits of randomness
 }
 
-// ensureSecurityCode returns the active panel security code. Fresh installs
-// (empty panel_base_path) and installations still on the legacy fixed path get
-// a freshly generated random code. Existing custom codes are kept as-is.
+// ensureSecurityCode returns the active panel security code. Only a fresh
+// install (empty panel_base_path) gets a newly generated random code. Any
+// existing configured path — including legacy paths such as /legacycode —
+// is kept unchanged so upgrades and container restarts never move the panel.
 func ensureSecurityCode(s *Settings) (code string, generated bool) {
 	if s == nil {
 		return "", false
 	}
 	code = securityCodeFromBasePath(s.PanelBasePath)
-	if code == "" || strings.EqualFold(code, legacyPanelSecurityCode) {
+	if code == "" {
 		code = generateSecurityCode()
+		s.PanelBasePath = "/" + code
 		generated = true
 	}
-	s.PanelBasePath = "/" + code
 	return code, generated
 }
 

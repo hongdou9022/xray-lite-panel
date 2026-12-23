@@ -149,7 +149,7 @@ docker run --rm --entrypoint /app/panel ghcr.io/hongdou9022/xray-lite-panel:late
 }
 ```
 
-启动后查看容器日志获取自动生成的安全码：
+启动后查看容器日志获取安全码：
 
 ```bash
 docker logs xray 2>&1 | grep -E '面板安全码|PANEL_SECURITY_CODE'
@@ -165,7 +165,7 @@ PANEL_SECURITY_CODE=<16位随机串>
 
 然后访问 `http://<public_host>:2053/<安全码>/` 登录面板。
 
-- 安全码在首次启动时自动生成并保存到 `panel.json`；从旧版本升级时若检测到旧的固定路径 `/legacycode`，也会自动换成随机安全码（重启容器后在日志里查看新路径）。
+- 只有全新安装（`panel_base_path` 为空）时才会自动生成随机安全码并保存到 `panel.json`；已有安装的自定义路径（包括自定义路径）在升级、重建容器或重启时都会保持不变。
 - 登录面板后可在右侧导航的「设置」页签里修改安全码和登录密码；修改安全码会立即切换路由（无需重启容器）、轮换 Session 密钥并让旧的登录会话失效，当前浏览器会自动跳转到新地址。
 - 客户端 `status` 计算顺序：`disabled`（手动停用）→ `expired`（到期）→ `quota`（超额）→ `active`。只有 `active` 的客户端会写进 Xray 配置并出现在订阅里；订阅对非 active 返回 `403`，客户端刷新订阅就会停用该节点。
 - 修改配置/客户端后：写临时文件 → `xray -test -config` 校验 → 原子替换 `config.json` → SIGTERM 旧子进程 → 启动新子进程。校验失败会回滚内存状态并保持旧配置继续运行。

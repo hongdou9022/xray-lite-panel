@@ -13,7 +13,7 @@ import (
 )
 
 // subBaseForSettings returns the subscription URL prefix (up to and including
-// sub_path). Settings.SubPublicBase (e.g. "https://xrsub.example.com:8443")
+// sub_path). Settings.SubPublicBase (e.g. "https://xrsub.example.com")
 // overrides the default "http://<PublicHost>:<sub port>".
 func subBaseForSettings(s Settings) string {
 	if b := strings.TrimSpace(s.SubPublicBase); b != "" {
@@ -161,6 +161,7 @@ func (p *Panel) subHandler() http.Handler {
 func buildShareLink(c *Client, def *InboundDef, host string) string {
 	sh := def.Share
 	alias := effectiveAlias(c)
+	publicPort := def.effectivePublicPort()
 	switch def.Protocol {
 	case "vless":
 		q := url.Values{}
@@ -177,13 +178,13 @@ func buildShareLink(c *Client, def *InboundDef, host string) string {
 			q.Set("spx", sh.SpiderX)
 		}
 		q.Set("type", "tcp")
-		return fmt.Sprintf("vless://%s@%s:%d?%s#%s", c.ID, host, def.Port, q.Encode(), url.PathEscape(alias))
+		return fmt.Sprintf("vless://%s@%s:%d?%s#%s", c.ID, host, publicPort, q.Encode(), url.PathEscape(alias))
 	case "vmess":
 		m := map[string]string{
 			"v":    "2",
 			"ps":   alias,
 			"add":  host,
-			"port": strconv.Itoa(def.Port),
+			"port": strconv.Itoa(publicPort),
 			"id":   c.ID,
 			"aid":  "0",
 			"scy":  "auto",
@@ -202,6 +203,7 @@ func buildShareLink(c *Client, def *InboundDef, host string) string {
 // buildClashYAML renders a Clash Meta (mihomo) compatible proxies document.
 func buildClashYAML(c *Client, def *InboundDef, host string) string {
 	sh := def.Share
+	publicPort := def.effectivePublicPort()
 	var b strings.Builder
 	b.WriteString("proxies:\n")
 	fmt.Fprintf(&b, "  - name: %q\n", effectiveAlias(c))
@@ -209,7 +211,7 @@ func buildClashYAML(c *Client, def *InboundDef, host string) string {
 	case "vless":
 		b.WriteString("    type: vless\n")
 		fmt.Fprintf(&b, "    server: %s\n", host)
-		fmt.Fprintf(&b, "    port: %d\n", def.Port)
+		fmt.Fprintf(&b, "    port: %d\n", publicPort)
 		fmt.Fprintf(&b, "    uuid: %s\n", c.ID)
 		b.WriteString("    network: tcp\n    tls: true\n    udp: true\n")
 		if sh.Flow != "" {
@@ -229,7 +231,7 @@ func buildClashYAML(c *Client, def *InboundDef, host string) string {
 	case "vmess":
 		b.WriteString("    type: vmess\n")
 		fmt.Fprintf(&b, "    server: %s\n", host)
-		fmt.Fprintf(&b, "    port: %d\n", def.Port)
+		fmt.Fprintf(&b, "    port: %d\n", publicPort)
 		fmt.Fprintf(&b, "    uuid: %s\n", c.ID)
 		b.WriteString("    alterId: 0\n    cipher: auto\n    tls: false\n    udp: true\n")
 		if sh.HeaderType == "http" {
@@ -254,7 +256,7 @@ func buildJSONProxies(c *Client, def *InboundDef, host string) map[string]any {
 		"name":   effectiveAlias(c),
 		"type":   def.Protocol,
 		"server": host,
-		"port":   def.Port,
+		"port":   def.effectivePublicPort(),
 		"uuid":   c.ID,
 	}
 	switch def.Protocol {

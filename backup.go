@@ -273,6 +273,9 @@ func prepareRestoredState(st *State, cur Settings) error {
 			return fmt.Errorf("入站 key 重复: %s", in.Key)
 		}
 		seenInboundKey[in.Key] = true
+		if err := validateInboundNetwork(in); err != nil {
+			return fmt.Errorf("入站 %s: %w", in.Key, err)
+		}
 		if in.Port < 1 || in.Port > 65535 {
 			return fmt.Errorf("入站 %s 端口无效", in.Key)
 		}

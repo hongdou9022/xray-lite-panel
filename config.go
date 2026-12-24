@@ -101,7 +101,7 @@ func buildXrayConfig(st *State) (map[string]any, error) {
 
 		inbounds = append(inbounds, map[string]any{
 			"tag":            fmt.Sprintf("in-%d-%s", def.Port, def.Protocol),
-			"listen":         "0.0.0.0",
+			"listen":         def.effectiveListen(),
 			"port":           def.Port,
 			"protocol":       def.Protocol,
 			"settings":       settings,

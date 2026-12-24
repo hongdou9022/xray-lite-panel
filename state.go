@@ -5,8 +5,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net"
 	"os"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -50,15 +52,61 @@ type ShareInfo struct {
 // InboundDef is a template for one Xray inbound. Clients are injected from
 // State.Clients when the Xray config is generated.
 type InboundDef struct {
-	Key            string         `json:"key"`
-	Name           string         `json:"name"`
-	Protocol       string         `json:"protocol"`
-	Port           int            `json:"port"`
+	Key      string `json:"key"`
+	Name     string `json:"name"`
+	Protocol string `json:"protocol"`
+	// Port is the port Xray actually listens on. When an SNI/TCP splitter
+	// fronts Xray (e.g. HAProxy on 443), Port can be an internal port such as
+	// 9443 while PublicPort keeps share/subscription links on 443.
+	Port int `json:"port"`
+	// Listen is the Xray listen address. Empty means "0.0.0.0".
+	Listen string `json:"listen,omitempty"`
+	// PublicPort is the port advertised in share/subscription links.
+	// 0 means "use Port".
+	PublicPort     int            `json:"public_port,omitempty"`
 	Enable         bool           `json:"enable"`
 	Settings       map[string]any `json:"settings"`
 	StreamSettings map[string]any `json:"stream_settings"`
 	Sniffing       map[string]any `json:"sniffing"`
 	Share          ShareInfo      `json:"share"`
+}
+
+// effectiveListen returns the Xray listen address for this inbound.
+func (in *InboundDef) effectiveListen() string {
+	if in != nil {
+		if s := strings.TrimSpace(in.Listen); s != "" {
+			return s
+		}
+	}
+	return "0.0.0.0"
+}
+
+// effectivePublicPort returns the port used in share/subscription links.
+func (in *InboundDef) effectivePublicPort() int {
+	if in != nil && in.PublicPort > 0 {
+		return in.PublicPort
+	}
+	if in == nil {
+		return 0
+	}
+	return in.Port
+}
+
+// validateInboundNetwork validates/normalizes the optional listen address and
+// public port. Listen must be an IP literal (empty means 0.0.0.0); PublicPort
+// must be 0 (fall back to Port) or a valid TCP port.
+func validateInboundNetwork(in *InboundDef) error {
+	if in == nil {
+		return nil
+	}
+	in.Listen = strings.TrimSpace(in.Listen)
+	if in.Listen != "" && net.ParseIP(in.Listen) == nil {
+		return fmt.Errorf("监听地址无效: %q（需为 IP，如 0.0.0.0 / 127.0.0.1）", in.Listen)
+	}
+	if in.PublicPort != 0 && (in.PublicPort < 1 || in.PublicPort > 65535) {
+		return fmt.Errorf("对外端口无效: %d", in.PublicPort)
+	}
+	return nil
 }
 
 // Client is one user assigned to one inbound.
@@ -213,6 +261,11 @@ func loadState(path string) (*State, error) {
 		return nil, fmt.Errorf("parse %s: %w", path, err)
 	}
 	normalizeSettings(&st.Settings)
+	for _, in := range st.Inbounds {
+		if in != nil {
+			in.Listen = strings.TrimSpace(in.Listen)
+		}
+	}
 	normalizeClientOrder(st.Clients)
 	for _, c := range st.Clients {
 		normalizeClientReset(c)

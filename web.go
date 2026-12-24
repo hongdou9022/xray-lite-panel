@@ -346,7 +346,8 @@ func (p *Panel) handleOverview(w http.ResponseWriter, r *http.Request) {
 	inbounds := make([]map[string]any, 0, len(p.State.Inbounds))
 	for _, in := range p.State.Inbounds {
 		inbounds = append(inbounds, map[string]any{
-			"key": in.Key, "name": in.Name, "protocol": in.Protocol, "port": in.Port, "enable": in.Enable,
+			"key": in.Key, "name": in.Name, "protocol": in.Protocol, "port": in.Port,
+			"listen": in.effectiveListen(), "public_port": in.effectivePublicPort(), "enable": in.Enable,
 		})
 	}
 	subBase := subBaseForSettings(s)
@@ -1126,6 +1127,11 @@ func (p *Panel) handleInbounds(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		seenKey[in.Key] = true
+		if err := validateInboundNetwork(in); err != nil {
+			p.mu.Unlock()
+			writeErr(w, http.StatusBadRequest, fmt.Sprintf("入站 %s: %v", in.Key, err))
+			return
+		}
 		if in.Port < 1 || in.Port > 65535 {
 			p.mu.Unlock()
 			writeErr(w, http.StatusBadRequest, fmt.Sprintf("入站 %s 端口无效", in.Key))

@@ -1593,7 +1593,7 @@
     const dash = x.running ? '78 88' : '22 88';
     $('heroNode').innerHTML =
       '<div class="k">' + ICON_BOLT + '节点状态</div>' +
-      '<div class="v">' + (x.running ? '运行中' : '已停止') + ' <small>' + esc(firstInb.port || '') + '</small></div>' +
+      '<div class="v">' + (x.running ? '运行中' : '已停止') + ' <small>' + esc(firstInb.public_port || firstInb.port || '') + '</small></div>' +
       '<div class="s">' + esc(nodeHost) + ' · ' + (x.running ? '服务正常' : '进程未运行') + '</div>' +
       '<svg class="hero-ring" viewBox="0 0 36 36">' +
       '<circle cx="18" cy="18" r="14" fill="none" stroke="rgba(124,142,255,.16)" stroke-width="3.5"/>' +
@@ -1615,7 +1615,7 @@
 
     // 节点信息面板
     const chipHtml = (d.inbounds || []).map(i =>
-      '<span class="tag ' + (i.protocol === 'vless' ? 'violet' : '') + '">' + esc(i.name) + ' · ' + i.port + '</span>').join('') || '<span class="dim">无</span>';
+      '<span class="tag ' + (i.protocol === 'vless' ? 'violet' : '') + '" title="' + esc((i.listen || '0.0.0.0') + ':' + i.port) + '">' + esc(i.name) + ' · ' + (i.public_port || i.port) + '</span>').join('') || '<span class="dim">无</span>';
     $('homeNodePanel').innerHTML =
       '<div class="panel-head"><h2>' + ICON_SERVER + '节点信息</h2>' +
       '<div class="home-node-actions"><span class="status ' + (x.running ? 'ok' : 'bad') + '"><span class="dot"></span>' + (x.running ? '运行中' : '已停止') + '</span>' +
@@ -1723,7 +1723,7 @@
         '<div class="cc-tags">' +
         (c.pinned ? '<span class="tag pin">' + ICON_PIN + '置顶</span>' : '') +
         '<span class="tag violet">' + esc(c.inbound_name || c.inbound) + '</span>' +
-        (inb.port ? '<span class="tag">端口 ' + inb.port + '</span>' : '') +
+        ((inb.public_port || inb.port) ? '<span class="tag" title="Xray 内部监听 ' + esc((inb.listen || '0.0.0.0') + ':' + (inb.port || '')) + '">端口 ' + (inb.public_port || inb.port) + '</span>' : '') +
         '<span class="tag ' + groupTagCls + '">分组 ' + esc(c.group_effective || c.name) + '</span></div>' +
         '<div class="kv-line" style="border-top:0;padding-top:0"><span>线路别名</span><b>' + esc(c.alias_effective || c.name) +
         ' <button class="link-btn" data-act="alias" data-id="' + esc(c.id) + '">修改</button></b></div>' +
@@ -1947,7 +1947,7 @@
     }
     const list = state.inbounds || [];
     $('cliInbound').innerHTML = list.map(i =>
-      '<option value="' + esc(i.key) + '">' + esc(i.name) + ' (' + i.port + (i.enable ? '' : ' · 已停用') + ')</option>').join('');
+      '<option value="' + esc(i.key) + '">' + esc(i.name) + ' (' + (i.public_port || i.port) + (i.enable ? '' : ' · 已停用') + ')</option>').join('');
     if (isAdd) {
       $('cliName').value = '';
       $('cliAlias').value = '';

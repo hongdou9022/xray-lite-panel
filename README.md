@@ -7,7 +7,8 @@
 - 单管理员登录（bcrypt + HMAC 签名 Session Cookie，登录失败限速）
 - 客户端管理：添加 / 启用 / 停用 / 删除；按 **到期时间** 与 **流量上限** 自动下线，也可以在网页上一键停用让订阅立即失效
 - 每客户独立订阅链接：`<前缀><sub_path><token>`，默认输出 v2rayN 兼容的 base64，加 `?format=clash` 输出 Clash Meta YAML，`?format=json` 输出结构化 JSON；附带 `Subscription-Userinfo` 流量/到期头
-- **订阅地址前缀可自定义**：在面板里填写 `https://xrsub.example.com:8443` 这类前缀（例如 Caddy/反代后的地址），所有客户端的订阅链接立即替换为该前缀
+- **订阅地址前缀可自定义**：在面板里填写 `https://xrsub.example.com` 这类前缀（例如 Caddy/反代后的地址），所有客户端的订阅链接立即替换为该前缀
+- **入站监听地址 / 对外端口分离**：每个入站可设置 `listen`（Xray 实际监听地址，默认 `0.0.0.0`）和 `public_port`（分享/订阅链接里对外公布的端口，默认等于 `port`）。配合 443 上的 SNI 分流器（如 HAProxy）时，Xray Reality 入站可监听 `127.0.0.1:9443`、`public_port` 仍为 `443`，订阅链接无需带非标端口，客户端无感
 - **临时二维码 / 分享链接**：客户端列表每行可弹出订阅二维码（内嵌离线二维码库，不依赖外网 CDN）；二维码内是短时有效的临时链接（默认 1 分钟，可选 1/3/5/10 分钟），到期后服务端返回 410 失效，扫码链接会重定向到正式订阅地址，方便手机扫码导入又不会留下永久二维码
 - **每客户流量统计**：上下行分开统计并展示（↑ 上行 / ↓ 下行 / 总量 / 上限 / 使用比例）
 - **流量历史图表**：按客户端 / 全部客户查看 1 天、3 天、7 天、30 天、本月、按月（近 12 个月）的上下行堆叠柱状图与汇总表；历史持久化到 `/etc/xray/traffic_history.json`（每小时/每天/每月分桶，从升级后开始累计）
@@ -104,7 +105,9 @@ docker run --rm --entrypoint /app/panel ghcr.io/hongdou9022/xray-lite-panel:late
       "key": "reality",
       "name": "VLESS-Reality-443",
       "protocol": "vless",
-      "port": 443,
+      "listen": "127.0.0.1",                      // 可选，Xray 监听地址，默认 0.0.0.0
+      "port": 9443,                                // Xray 实际监听端口
+      "public_port": 443,                          // 可选，订阅/分享链接里的对外端口，默认=port
       "enable": true,
       "settings": { "decryption": "none" },
       "stream_settings": {
@@ -194,13 +197,53 @@ PANEL_SECURITY_CODE=<16位随机串>
 | POST | `/api/xray/restart` | 重启 Xray 子进程 |
 | POST | `/api/password` | `{old,new}` 修改密码（同时轮换 Session 密钥） |
 | GET | `/api/config` | 查看当前生成的 Xray 配置（含敏感信息，仅管理员） |
-| GET/POST | `/api/settings` | GET 返回 `security_code` / `base_path` / 订阅前缀等；POST 支持 `{sub_public_base}` 订阅地址前缀（如 `https://xrsub.example.com:8443`，留空恢复默认）、`{node_host}` 线路地址域名（留空 = 公网 IP）、`{security_code}` 修改面板安全码（6–64 位字母/数字/下划线/连字符；保存后旧路径立即 404，并返回新 Session Cookie） |
+| GET/POST | `/api/settings` | GET 返回 `security_code` / `base_path` / 订阅前缀等；POST 支持 `{sub_public_base}` 订阅地址前缀（如 `https://xrsub.example.com`，留空恢复默认）、`{node_host}` 线路地址域名（留空 = 公网 IP）、`{security_code}` 修改面板安全码（6–64 位字母/数字/下划线/连字符；保存后旧路径立即 404，并返回新 Session Cookie） |
 | GET | `/api/traffic?range=1d\|3d\|7d\|30d\|month\|months&client=all\|<id>` | 流量历史曲线数据、范围内汇总、各客户端汇总与近 12 个月月度统计 |
 | GET/POST | `/api/global-config` | 编辑 `log / dns / routing / outbounds` 原始 JSON 段；POST `{reset:true}` 恢复默认 |
-| GET/POST | `/api/inbounds` | 读取 / 替换入站定义 JSON 数组（Reality 参数、sockopt、share 等） |
+| GET/POST | `/api/inbounds` | 读取 / 替换入站定义 JSON 数组（Reality 参数、sockopt、share、`listen` / `public_port` 等）；`listen` 需为 IP（空=0.0.0.0），`public_port` 需为 1–65535（0=使用 `port`） |
 | GET | `/qrcode.js` | 面板内嵌的离线二维码生成库 |
 
 订阅路径支持 `?format=base64`（默认）/ `?format=clash` / `?format=json`。`routing.rules` 中若缺少 `api` 规则，面板会自动补在第一条，保证流量统计可用。临时二维码路径 `<sub_base>q/<token>` 同样支持这些 format 参数并会带到重定向后的正式订阅 URL；二维码 token 用面板 Session 密钥 HMAC 签名并带过期时间，无需额外存储，重启面板不会让未过期二维码失效。
+
+## 443 端口 SNI 分流部署示例（可选）
+
+如果想让面板 / 订阅地址不带非标端口，同时保留 Xray Reality 在 443 上工作，可以在 443 前放一个纯 TCP 透传的 SNI 分流器（以下以 HAProxy 为例，host 网络）：
+
+```haproxy
+# /srv/docker_data/haproxy/haproxy.cfg
+global
+    log stdout format raw local0
+    maxconn 4096
+
+defaults
+    log global
+    mode tcp
+    option tcplog
+    timeout connect 5s
+    timeout client  1h
+    timeout server  1h
+
+frontend sni_443
+    bind *:443
+    tcp-request inspect-delay 5s
+    tcp-request content accept if { req_ssl_hello_type 1 }
+    use_backend caddy_https if { req_ssl_sni -i xrpanel.example.com }
+    use_backend caddy_https if { req_ssl_sni -i xrsub.example.com }
+    default_backend xray_reality
+
+backend caddy_https
+    server caddy 127.0.0.1:8443
+
+backend xray_reality
+    server xray 127.0.0.1:9443
+```
+
+配套改动：
+
+1. 面板入站：`"listen": "127.0.0.1", "port": 9443, "public_port": 443`；订阅前缀 `sub_public_base` 设为 `https://xrsub.example.com`。
+2. Caddy 站点块加 `bind 127.0.0.1`（只监听本机 8443，由 HAProxy 转发），`:80` 的跳转目标去掉 `:8443`（80 仍留给 ACME HTTP-01 与跳转）。
+3. 防火墙只放行 22 / 80 / 443 / 9000（不再放行 8443 / 2096；2053/2096 只监听 127.0.0.1）。
+4. 不要加 PROXY protocol：HAProxy 纯 TCP 透传，Caddy 与 Xray 都按普通 TLS 连接处理。
 
 ## 本地构建
 

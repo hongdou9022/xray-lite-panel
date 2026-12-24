@@ -93,9 +93,10 @@ func (p *Panel) verifyQRShare(token string, now int64) (clientID string, expired
 
 // qrShareURL builds the public short-lived URL encoded in the QR image. It
 // lives under the subscription listener (same origin as the permanent sub URL)
-// so Caddy needs no extra route.
-func (p *Panel) qrShareURL(s Settings, clientID string, exp int64) string {
-	return subBaseForSettings(s) + "q/" + p.signQRShare(clientID, exp)
+// so Caddy needs no extra route. The #fragment lets v2rayNG name the imported
+// subscription group correctly when the QR is scanned.
+func (p *Panel) qrShareURL(s Settings, clientID, group string, exp int64) string {
+	return subBaseForSettings(s) + "q/" + p.signQRShare(clientID, exp) + subGroupFragment(group)
 }
 
 // handleClientQRShare issues a temporary QR URL for one active client.
@@ -143,8 +144,9 @@ func (p *Panel) handleClientQRShare(w http.ResponseWriter, r *http.Request, id s
 	exp := now + int64(ttl)
 	settings := p.State.Settings
 	clientID := c.ID
+	group := effectiveGroupName(c)
 	p.mu.Unlock()
-	url := p.qrShareURL(settings, clientID, exp)
+	url := p.qrShareURL(settings, clientID, group, exp)
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok": true, "url": url, "ttl": ttl, "expires_at": exp, "server_time": now,

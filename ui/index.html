@@ -1162,7 +1162,7 @@
     <div id="qrBox"></div>
     <div class="qr-url" id="qrUrl"></div>
     <div class="qr-links">
-      <a id="qrLinkBase" target="_blank" rel="noopener">Base64（v2rayN）</a>
+      <a id="qrLinkBase" target="_blank" rel="noopener">Base64（v2rayN / v2rayNG）</a>
       <a id="qrLinkClash" target="_blank" rel="noopener">Clash YAML</a>
       <a id="qrLinkJson" target="_blank" rel="noopener">JSON</a>
     </div>
@@ -2277,11 +2277,18 @@
     qrDeadlineMs = 0;
     $('qrModal').hidden = true;
   }
+  function appendUrlQuery(u, extra) {
+    if (!u) return '';
+    const idx = u.indexOf('#');
+    const base = idx >= 0 ? u.slice(0, idx) : u;
+    const frag = idx >= 0 ? u.slice(idx) : '';
+    return base + (base.indexOf('?') >= 0 ? '&' : '?') + extra + frag;
+  }
   function setQRLinks(url) {
     const links = [
       ['qrLinkBase', url],
-      ['qrLinkClash', url ? url + (url.indexOf('?') >= 0 ? '&' : '?') + 'format=clash' : ''],
-      ['qrLinkJson', url ? url + (url.indexOf('?') >= 0 ? '&' : '?') + 'format=json' : '']
+      ['qrLinkClash', appendUrlQuery(url, 'format=clash')],
+      ['qrLinkJson', appendUrlQuery(url, 'format=json')]
     ];
     links.forEach(([id, href]) => {
       const el = $(id);

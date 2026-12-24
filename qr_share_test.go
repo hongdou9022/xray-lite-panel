@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +14,7 @@ func TestQRShareExpiry(t *testing.T) {
 	now := time.Now().Unix()
 	p := makeTestPanel(t, now)
 	c := p.State.Clients[0] // active
+	c.GroupName = "测试分组"
 
 	req := httptest.NewRequest(http.MethodPost, "/api/clients/"+c.ID+"/qr", strings.NewReader(`{"ttl":60}`))
 	w := httptest.NewRecorder()
@@ -34,10 +36,20 @@ func TestQRShareExpiry(t *testing.T) {
 	if !res.OK || !strings.HasPrefix(res.URL, prefix) || res.TTL != 60 || res.ExpiresAt-res.ServerTime != 60 {
 		t.Fatalf("unexpected qr response: %+v", res)
 	}
-	code := strings.TrimPrefix(res.URL, prefix)
+	qrURL, err := url.Parse(res.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if qrURL.Fragment != c.GroupName {
+		t.Fatalf("qr fragment=%q, want group %q", qrURL.Fragment, c.GroupName)
+	}
+	code := strings.TrimPrefix(qrURL.Path, "/sub/q/")
+	if code == "" || strings.ContainsAny(code, "/#?") {
+		t.Fatalf("unexpected qr code path: %q", qrURL.Path)
+	}
 
 	// Scanning within the lifetime redirects to the permanent per-client
-	// subscription URL, preserving format parameters.
+	// subscription URL, preserving format parameters before the #group fragment.
 	sub := p.subHandler()
 	w2 := httptest.NewRecorder()
 	sub.ServeHTTP(w2, httptest.NewRequest(http.MethodGet, "/sub/q/"+code+"?format=clash", nil))
@@ -48,6 +60,13 @@ func TestQRShareExpiry(t *testing.T) {
 	wantLoc := appendQuery(subLinkForClient(p.State.Settings, c), "format=clash")
 	if loc != wantLoc {
 		t.Fatalf("redirect Location=%q, want %q", loc, wantLoc)
+	}
+	locURL, err := url.Parse(loc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if locURL.Fragment != c.GroupName || locURL.Query().Get("format") != "clash" || locURL.Query().Get("remarks") != c.GroupName {
+		t.Fatalf("redirect URL parts wrong: %s", loc)
 	}
 	if cc := w2.Header().Get("Cache-Control"); cc != "no-store" {
 		t.Fatalf("redirect Cache-Control=%q, want no-store", cc)

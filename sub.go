@@ -53,24 +53,42 @@ func effectiveAlias(c *Client) string {
 	return c.Name
 }
 
-// appendQuery appends raw query parameters to a URL that may already have "?".
+// appendQuery appends raw query parameters to a URL that may already have "?"
+// and/or a "#fragment". New parameters always go before the fragment.
 func appendQuery(u, extra string) string {
 	if extra == "" {
 		return u
 	}
-	if strings.Contains(u, "?") {
-		return u + "&" + extra
+	frag := ""
+	if i := strings.IndexByte(u, '#'); i >= 0 {
+		u, frag = u[:i], u[i:]
 	}
-	return u + "?" + extra
+	if strings.Contains(u, "?") {
+		return u + "&" + extra + frag
+	}
+	return u + "?" + extra + frag
 }
 
-// subLinkForClient builds the per-client subscription URL. The ?remarks= hint is
-// understood by v2rayN (and similar clients) as the subscription group name.
+// subGroupFragment encodes a subscription group name for the URL fragment.
+// v2rayNG uses the fragment text as the subscription/group remark when
+// importing a URL from the clipboard or a QR code; URL fragments are never
+// sent to the HTTP server so this does not affect subscription downloads.
+func subGroupFragment(g string) string {
+	g = strings.TrimSpace(g)
+	if g == "" {
+		return ""
+	}
+	enc := strings.ReplaceAll(url.QueryEscape(g), "+", "%20")
+	return "#" + enc
+}
+
+// subLinkForClient builds the per-client subscription URL. The ?remarks= hint
+// is understood by v2rayN, and the #fragment is used by v2rayNG as the group
+// remark when importing from the clipboard or a QR code.
 func subLinkForClient(s Settings, c *Client) string {
 	u := subBaseForSettings(s) + c.Token
-	if g := effectiveGroupName(c); g != "" {
-		enc := strings.ReplaceAll(url.QueryEscape(g), "+", "%20")
-		u = appendQuery(u, "remarks="+enc)
+	if frag := subGroupFragment(effectiveGroupName(c)); frag != "" {
+		u = appendQuery(u, "remarks="+strings.TrimPrefix(frag, "#")) + frag
 	}
 	return u
 }

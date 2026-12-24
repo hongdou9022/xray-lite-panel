@@ -238,6 +238,23 @@ backend xray_reality
     server xray 127.0.0.1:9443
 ```
 
+### oc 补充：HAProxy 容器
+
+官方 `haproxy:3.0-alpine` 镜像默认以 `uid=99(haproxy)` 运行，直接绑 443 会 `Permission denied`（`cap_add: NET_BIND_SERVICE` 也无效）。compose 中需加 `user: "0:0"`，并在 `haproxy.cfg` 的 `global` 里写 `user haproxy` / `group haproxy` 让 worker 自动降权：
+
+```yaml
+services:
+  haproxy:
+    image: haproxy:3.0-alpine
+    container_name: haproxy
+    restart: unless-stopped
+    network_mode: host
+    user: "0:0"
+    volumes:
+      - /srv/docker_data/haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    mem_limit: 128m
+```
+
 配套改动：
 
 1. 面板入站：`"listen": "127.0.0.1", "port": 9443, "public_port": 443`；订阅前缀 `sub_public_base` 设为 `https://xrsub.example.com`。

@@ -286,7 +286,17 @@
   .line-tab .lt-dot.bad { background: #fb7185; }
   .line-tab .lt-role { font-size: 9.5px; font-weight: 500; padding: 1px 6px; border-radius: 999px; color: var(--dim); background: rgba(255, 255, 255, .04); border: 1px solid var(--border-soft); }
   .line-tab .lt-count { min-width: 20px; text-align: center; font-size: 10.5px; font-weight: 600; padding: 1px 6px; border-radius: 999px; color: var(--muted); background: rgba(255, 255, 255, .05); }
+  .line-tab { position: relative; }
   .line-tab.on .lt-count { color: #fff; background: rgba(124, 92, 255, .35); }
+  .line-tab .lt-grip { width: 18px; height: 18px; margin-right: -4px; border-radius: 5px; display: inline-flex; align-items: center; justify-content: center; color: #5b6a92; cursor: grab; touch-action: none; flex-shrink: 0; transition: color .15s, background .15s; }
+  .line-tab .lt-grip:hover { color: #dbe4ff; background: rgba(124, 142, 255, .14); }
+  .line-tab .lt-grip:active { cursor: grabbing; }
+  .line-tab .lt-grip svg { width: 12px; height: 12px; }
+  .line-tab.dragging { opacity: .5; pointer-events: none; }
+  .line-tab.drop-before, .line-tab.drop-after { outline: 1px solid rgba(124, 92, 255, .7); outline-offset: 2px; }
+  .line-tab.drop-before::after, .line-tab.drop-after::after { content: ""; position: absolute; top: 5px; bottom: 5px; left: -5px; width: 3px; border-radius: 3px; background: #7c5cff; box-shadow: 0 0 10px rgba(124, 92, 255, .8); }
+  .line-tab.drop-after::after { left: auto; right: -5px; }
+  body.dragging-tab { user-select: none; -webkit-user-select: none; }
   .client-lines { display: flex; flex-direction: column; gap: 18px; margin-bottom: 15px; }
   .client-line-group { min-width: 0; }
   .client-line-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 13px; margin-bottom: 10px; border-radius: 12px; border: 1px solid var(--border-soft); background: rgba(13, 20, 40, .72); }
@@ -882,7 +892,7 @@
             <h1>客户端配置</h1>
             <span class="node-pill"><span class="pulse"></span><span id="clientsPill">加载中…</span></span>
           </div>
-          <p class="page-sub">按线路分组展示本机与各从端客户端；配置分组、到期时间与流量配额，节点显示名直接使用所属线路名称</p>
+          <p class="page-sub">按线路分组展示本机与各从端客户端；配置分组、到期时间与流量配额，节点显示名直接使用所属线路名称；拖动线路标签可调整线路顺序</p>
         </div>
         <div class="head-actions">
           <div class="search">
@@ -1731,6 +1741,7 @@
   let dropAfter = false;
   let sortMenu = null;
   let simpleDrag = null;
+  let lineTabDrag = null;
   let drawerMode = null;
   let drawerClientId = null;
   let drawerInitial = null;
@@ -2338,6 +2349,7 @@
   function renderClients() {
     const d = state;
     if (!d) return;
+    if (lineTabDrag) cleanupLineTabDrag();
     if (clientMenuId) closeClientMenu();
     const lines = clientLineList();
     if (clientLineTab !== 'all' && !lines.some(l => l.id === clientLineTab)) clientLineTab = 'all';
@@ -2363,6 +2375,7 @@
           '<span>' + esc(line.name) + '</span>' +
           '<span class="lt-role">' + (line.type === 'local' ? '主控' : '从端') + '</span>' +
           '<span class="lt-count">' + (line.clients || []).length + '</span>' +
+          '<span class="lt-grip" title="按住拖动调整线路顺序" aria-label="拖动排序线路">' + ICON_GRIP + '</span>' +
         '</button>';
       }).join('');
 
@@ -2657,6 +2670,62 @@
     if (after) at++;
     ids.splice(at, 0, src);
     applySubOrder({ ids: ids, msg: '订阅排序已保存' });
+  }
+
+  // ===== 客户端配置：线路标签拖动排序（与线路页共用线路顺序） =====
+  function clearLineTabDropIndicator() {
+    const tabs = $('clientLineTabs');
+    if (tabs) tabs.querySelectorAll('.line-tab').forEach(el => el.classList.remove('drop-before', 'drop-after'));
+    if (lineTabDrag) {
+      lineTabDrag.targetId = null;
+      lineTabDrag.after = false;
+    }
+  }
+
+  function cleanupLineTabDrag() {
+    if (!lineTabDrag) return;
+    const tabs = $('clientLineTabs');
+    if (tabs) tabs.querySelectorAll('.line-tab').forEach(el => el.classList.remove('dragging', 'drop-before', 'drop-after'));
+    if (lineTabDrag.handleEl && lineTabDrag.pointerId != null) {
+      try { lineTabDrag.handleEl.releasePointerCapture(lineTabDrag.pointerId); } catch (e) {}
+    }
+    document.body.classList.remove('dragging-tab');
+    lineTabDrag = null;
+  }
+
+  function updateLineTabDropTarget(x, y) {
+    if (!lineTabDrag || !lineTabDrag.active) return;
+    const tabs = $('clientLineTabs');
+    if (!tabs) return;
+    const tr = tabs.getBoundingClientRect();
+    if (y < tr.top - 36 || y > tr.bottom + 36) {
+      if (lineTabDrag.targetId) clearLineTabDropIndicator();
+      return;
+    }
+    const candidates = [...tabs.querySelectorAll('.line-tab[data-line-tab]')].filter(el => el.dataset.lineTab !== 'all' && el !== lineTabDrag.el);
+    if (!candidates.length) {
+      if (lineTabDrag.targetId) clearLineTabDropIndicator();
+      return;
+    }
+    let over = null, after = false, bestDist = Infinity;
+    candidates.forEach(el => {
+      const r = el.getBoundingClientRect();
+      const d = x < r.left ? r.left - x : (x > r.right ? x - r.right : 0);
+      if (d < bestDist) {
+        bestDist = d;
+        over = el;
+        after = x > r.left + r.width / 2;
+      }
+    });
+    if (!over) return;
+    const targetId = over.dataset.lineTab;
+    if (targetId === lineTabDrag.targetId && after === lineTabDrag.after) return;
+    tabs.querySelectorAll('.line-tab').forEach(el => {
+      el.classList.toggle('drop-before', el === over && !after);
+      el.classList.toggle('drop-after', el === over && after);
+    });
+    lineTabDrag.targetId = targetId;
+    lineTabDrag.after = after;
   }
 
   function simpleDragSpec(kind) {
@@ -4401,7 +4470,21 @@
     clientSearch = $('clientSearchInput').value.trim();
     if (state && currentView === 'clients') renderClients();
   });
+  $('clientLineTabs').addEventListener('pointerdown', (ev) => {
+    if (ev.button !== 0) return;
+    const grip = ev.target.closest('.lt-grip');
+    if (!grip) return;
+    const tab = grip.closest('.line-tab[data-line-tab]');
+    if (!tab || tab.dataset.lineTab === 'all') return;
+    ev.preventDefault();
+    lineTabDrag = {
+      id: tab.dataset.lineTab, el: tab, handleEl: grip, pointerId: ev.pointerId,
+      startX: ev.clientX, startY: ev.clientY, active: false, targetId: null, after: false
+    };
+    try { grip.setPointerCapture(ev.pointerId); } catch (e) {}
+  });
   $('clientLineTabs').addEventListener('click', (ev) => {
+    if (ev.target.closest('.lt-grip')) return;
     const b = ev.target.closest('button[data-line-tab]');
     if (!b) return;
     clientLineTab = b.dataset.lineTab;
@@ -4578,7 +4661,7 @@
     commitClientDrag(src, target, after, lineId);
   });
   document.addEventListener('pointercancel', () => { if (dragId) cleanupDrag(); });
-  window.addEventListener('blur', () => { if (dragId) cleanupDrag(); if (simpleDrag) cleanupSimpleDrag(); });
+  window.addEventListener('blur', () => { if (dragId) cleanupDrag(); if (simpleDrag) cleanupSimpleDrag(); if (lineTabDrag) cleanupLineTabDrag(); });
 
   document.addEventListener('pointermove', (ev) => {
     if (!simpleDrag || ev.pointerId !== simpleDrag.pointerId) return;
@@ -4603,6 +4686,41 @@
     else commitSubDrag(id, target, after);
   });
   document.addEventListener('pointercancel', () => { if (simpleDrag) cleanupSimpleDrag(); });
+
+  document.addEventListener('pointermove', (ev) => {
+    if (!lineTabDrag || ev.pointerId !== lineTabDrag.pointerId) return;
+    if (!lineTabDrag.active) {
+      if (Math.abs(ev.clientX - lineTabDrag.startX) < 4 && Math.abs(ev.clientY - lineTabDrag.startY) < 4) return;
+      lineTabDrag.active = true;
+      lineTabDrag.el.classList.add('dragging');
+      document.body.classList.add('dragging-tab');
+    }
+    ev.preventDefault();
+    const tabs = $('clientLineTabs');
+    if (tabs) {
+      const tr = tabs.getBoundingClientRect();
+      if (ev.clientX < tr.left + 28) tabs.scrollLeft -= 14;
+      else if (ev.clientX > tr.right - 28) tabs.scrollLeft += 14;
+    }
+    updateLineTabDropTarget(ev.clientX, ev.clientY);
+  }, { passive: false });
+  document.addEventListener('pointerup', (ev) => {
+    if (!lineTabDrag || ev.pointerId !== lineTabDrag.pointerId) return;
+    const drag = lineTabDrag;
+    const active = drag.active, id = drag.id, target = drag.targetId, after = drag.after;
+    cleanupLineTabDrag();
+    if (!active || !target || target === id) return;
+    const list = orderedLineCards().map(x => x.id);
+    const from = list.indexOf(id);
+    if (from < 0) return;
+    list.splice(from, 1);
+    let at = list.indexOf(target);
+    if (at < 0) return;
+    if (after) at++;
+    list.splice(at, 0, id);
+    applyLineOrder({ ids: list, msg: '线路标签排序已保存' });
+  });
+  document.addEventListener('pointercancel', () => { if (lineTabDrag) cleanupLineTabDrag(); });
 
   $('clientMenu').addEventListener('click', async (ev) => {
     const b = ev.target.closest('button[data-order-act]');

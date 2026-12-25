@@ -215,6 +215,7 @@ func TestPrepareRestoredState(t *testing.T) {
 	restored.Settings.PublicHost = "restored.example.com"
 	restored.Settings.SubPublicBase = "https://sub.example.com:8443/"
 	restored.Settings.NodeHost = "node.example.com"
+	restored.Settings.DefaultGroupName = "恢复默认分组"
 	restored.Clients[0].Alias = "恢复别名"
 
 	if err := prepareRestoredState(&restored, cur); err != nil {
@@ -228,6 +229,7 @@ func TestPrepareRestoredState(t *testing.T) {
 		t.Fatalf("runtime/auth settings not preserved: %+v", restored.Settings)
 	}
 	if restored.Settings.PublicHost != "restored.example.com" || restored.Settings.NodeHost != "node.example.com" ||
+		restored.Settings.DefaultGroupName != "恢复默认分组" ||
 		restored.Settings.SubPublicBase != "https://sub.example.com:8443" || restored.Clients[0].Alias != "恢复别名" {
 		t.Fatalf("restorable settings not applied: %+v", restored.Settings)
 	}
@@ -237,6 +239,7 @@ func TestPrepareRestoredState(t *testing.T) {
 		mod  func(*State)
 	}{
 		{"bad node host", func(s *State) { s.Settings.NodeHost = "bad host!" }},
+		{"bad default group", func(s *State) { s.Settings.DefaultGroupName = strings.Repeat("x", 41) }},
 		{"port conflict with api", func(s *State) { s.Inbounds[0].Port = cur.APIPort }},
 		{"duplicate inbound port", func(s *State) {
 			cp := *s.Inbounds[0]

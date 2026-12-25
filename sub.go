@@ -36,9 +36,14 @@ func nodeHostForSettings(s Settings) string {
 	return s.PublicHost
 }
 
-// effectiveGroupName is the subscription group name hint for a client.
-func effectiveGroupName(c *Client) string {
+// effectiveGroupName is the subscription group name hint for a client. A
+// per-client GroupName overrides the panel-wide default; when both are empty
+// the client name is used.
+func effectiveGroupName(c *Client, defaultGroup string) string {
 	if g := strings.TrimSpace(c.GroupName); g != "" {
+		return g
+	}
+	if g := strings.TrimSpace(defaultGroup); g != "" {
 		return g
 	}
 	return c.Name
@@ -87,7 +92,7 @@ func subGroupFragment(g string) string {
 // remark when importing from the clipboard or a QR code.
 func subLinkForClient(s Settings, c *Client) string {
 	u := subBaseForSettings(s) + c.Token
-	if frag := subGroupFragment(effectiveGroupName(c)); frag != "" {
+	if frag := subGroupFragment(effectiveGroupName(c, s.DefaultGroupName)); frag != "" {
 		u = appendQuery(u, "remarks="+strings.TrimPrefix(frag, "#")) + frag
 	}
 	return u

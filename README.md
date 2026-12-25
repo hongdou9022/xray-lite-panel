@@ -12,7 +12,7 @@
 - **临时二维码 / 分享链接**：客户端列表每行可弹出订阅二维码（内嵌离线二维码库，不依赖外网 CDN）；二维码内是短时有效的临时链接（默认 1 分钟，可选 1/3/5/10 分钟），到期后服务端返回 410 失效，扫码链接会重定向到正式订阅地址，方便手机扫码导入又不会留下永久二维码
 - **每客户流量统计**：上下行分开统计并展示（↑ 上行 / ↓ 下行 / 总量 / 上限 / 使用比例）
 - **流量历史图表**：按客户端 / 全部客户查看 1 天、3 天、7 天、30 天、本月、按月（近 12 个月）的上下行堆叠柱状图与汇总表；历史持久化到 `/etc/xray/traffic_history.json`（每小时/每天/每月分桶，从升级后开始累计）
-- **订阅分组名 / 线路别名可改**：每个客户端可设置分组名（默认=客户端名称），订阅链接自动附带 `?remarks=<分组名>` 与 `#<分组名>`：v2rayN 读取查询参数，v2rayNG 剪贴板/扫码导入时读取 `#` 后面的分组备注；还可单独设置线路别名（节点在客户端里显示的名称，默认=客户端名称，不影响 Xray 统计用的客户端名称/email）
+- **订阅分组名 / 线路别名可改**：支持设置面板级「默认分组名」，未单独设置分组名的客户端统一使用默认分组（未设置默认分组时回退客户端名称），单个客户端的分组名可单独覆盖；订阅链接自动附带 `?remarks=<分组名>` 与 `#<分组名>`：v2rayN 读取查询参数，v2rayNG 剪贴板/扫码导入时读取 `#` 后面的分组备注；还可单独设置线路别名（节点在客户端里显示的名称，默认=客户端名称，不影响 Xray 统计用的客户端名称/email）
 - **线路地址可替换**：可设置节点地址（如 `oc.862863.xyz`），订阅 / 分享链接（base64、Clash、JSON、二维码）统一使用该域名而不是裸 IP
 - **客户端排序 / 置顶**：卡片支持拖动排序，以及置顶 / 移到最前 / 移到最后；排序与置顶状态持久化在 `panel.json`，不影响 Xray 配置
 - **备份 / 恢复 + 配置快照**：一键下载完整备份（`panel.json` 状态 + 流量历史），上传恢复前自动校验并保留当前管理员账号、监听端口/路径和 Xray 路径，失败自动回滚；修改配置/客户端前自动留最近 10 个快照可一键回滚（回滚保留现有客户端的已用流量计数）
@@ -197,7 +197,7 @@ PANEL_SECURITY_CODE=<16位随机串>
 | POST | `/api/xray/restart` | 重启 Xray 子进程 |
 | POST | `/api/password` | `{old,new}` 修改密码（同时轮换 Session 密钥） |
 | GET | `/api/config` | 查看当前生成的 Xray 配置（含敏感信息，仅管理员） |
-| GET/POST | `/api/settings` | GET 返回 `security_code` / `base_path` / 订阅前缀等；POST 支持 `{sub_public_base}` 订阅地址前缀（如 `https://xrsub.example.com`，留空恢复默认）、`{node_host}` 线路地址域名（留空 = 公网 IP）、`{security_code}` 修改面板安全码（6–64 位字母/数字/下划线/连字符；保存后旧路径立即 404，并返回新 Session Cookie） |
+| GET/POST | `/api/settings` | GET 返回 `security_code` / `base_path` / 订阅前缀等；POST 支持 `{sub_public_base}` 订阅地址前缀（如 `https://xrsub.example.com`，留空恢复默认）、`{node_host}` 线路地址域名（留空 = 公网 IP）、`{default_group_name}` 默认订阅分组名（留空 = 客户端使用自己的名称）、`{security_code}` 修改面板安全码（6–64 位字母/数字/下划线/连字符；保存后旧路径立即 404，并返回新 Session Cookie） |
 | GET | `/api/traffic?range=1d\|3d\|7d\|30d\|month\|months&client=all\|<id>` | 流量历史曲线数据、范围内汇总、各客户端汇总与近 12 个月月度统计 |
 | GET/POST | `/api/global-config` | 编辑 `log / dns / routing / outbounds` 原始 JSON 段；POST `{reset:true}` 恢复默认 |
 | GET/POST | `/api/inbounds` | 读取 / 替换入站定义 JSON 数组（Reality 参数、sockopt、share、`listen` / `public_port` 等）；`listen` 需为 IP（空=0.0.0.0），`public_port` 需为 1–65535（0=使用 `port`） |

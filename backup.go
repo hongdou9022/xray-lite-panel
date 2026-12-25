@@ -245,6 +245,10 @@ func prepareRestoredState(st *State, cur Settings) error {
 	if !validNodeHost(st.Settings.NodeHost) {
 		return errors.New("备份中的线路地址无效")
 	}
+	st.Settings.DefaultGroupName = strings.TrimSpace(st.Settings.DefaultGroupName)
+	if !validGroupName(st.Settings.DefaultGroupName) {
+		return errors.New("备份中的默认分组名无效")
+	}
 	if v := strings.TrimRight(strings.TrimSpace(st.Settings.SubPublicBase), "/"); v != "" {
 		u, err := url.Parse(v)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.RawQuery != "" || u.Fragment != "" {

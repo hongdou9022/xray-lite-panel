@@ -30,10 +30,13 @@ type Settings struct {
 	SubPublicBase string `json:"sub_public_base,omitempty"`
 	// NodeHost overrides the address placed inside subscription/share links
 	// (e.g. "oc.862863.xyz"). Empty means use PublicHost (usually the IP).
-	NodeHost   string `json:"node_host,omitempty"`
-	XrayBin    string `json:"xray_bin"`
-	XrayConfig string `json:"xray_config"`
-	APIPort    int    `json:"api_port"`
+	NodeHost string `json:"node_host,omitempty"`
+	// DefaultGroupName is the fallback subscription group name for clients that
+	// don't set their own GroupName. Empty means fall back to the client name.
+	DefaultGroupName string `json:"default_group_name,omitempty"`
+	XrayBin          string `json:"xray_bin"`
+	XrayConfig       string `json:"xray_config"`
+	APIPort          int    `json:"api_port"`
 }
 
 // ShareInfo holds the client-side parameters used to build share links.
@@ -223,6 +226,7 @@ func defaultSettings() Settings {
 }
 
 func normalizeSettings(s *Settings) {
+	s.DefaultGroupName = strings.TrimSpace(s.DefaultGroupName)
 	s.PanelBasePath = "/" + trimSlashes(s.PanelBasePath)
 	if s.PanelBasePath == "/" {
 		s.PanelBasePath = ""

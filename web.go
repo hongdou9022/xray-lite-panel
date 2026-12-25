@@ -364,7 +364,7 @@ func (p *Panel) handleOverview(w http.ResponseWriter, r *http.Request) {
 			"enable": c.Enable, "status": c.Status(now),
 			"expire_at": c.ExpireAt, "quota_bytes": c.QuotaBytes,
 			"used_up": c.UsedUp, "used_down": c.UsedDown, "used_total": c.UsedUp + c.UsedDown,
-			"group_name": c.GroupName, "group_effective": effectiveGroupName(c),
+			"group_name": c.GroupName, "group_effective": effectiveGroupName(c, s.DefaultGroupName),
 			"alias": c.Alias, "alias_effective": effectiveAlias(c),
 			"sub_url":       subURL,
 			"sub_url_clash": appendQuery(subURL, "format=clash"),
@@ -380,7 +380,8 @@ func (p *Panel) handleOverview(w http.ResponseWriter, r *http.Request) {
 		"admin_user": s.AdminUser, "public_host": s.PublicHost, "sub_base": subBase,
 		"sub_public_base": s.SubPublicBase, "sub_path": s.SubPath,
 		"node_host": s.NodeHost, "node_host_effective": nodeHostForSettings(s),
-		"panel_listen": s.PanelListen, "sub_listen": s.SubListen,
+		"default_group_name": s.DefaultGroupName,
+		"panel_listen":       s.PanelListen, "sub_listen": s.SubListen,
 	}
 	speed := map[string]any{
 		"up": p.speedUp, "down": p.speedDown, "updated_at": p.speedAt,
@@ -893,6 +894,7 @@ func (p *Panel) handleSettings(w http.ResponseWriter, r *http.Request) {
 			"sub_base":            subBaseForSettings(s),
 			"node_host":           s.NodeHost,
 			"node_host_effective": nodeHostForSettings(s),
+			"default_group_name":  s.DefaultGroupName,
 			"security_code":       securityCodeFromBasePath(s.PanelBasePath),
 			"base_path":           s.PanelBasePath,
 		})
@@ -903,9 +905,10 @@ func (p *Panel) handleSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		SubPublicBase *string `json:"sub_public_base"`
-		NodeHost      *string `json:"node_host"`
-		SecurityCode  *string `json:"security_code"`
+		SubPublicBase    *string `json:"sub_public_base"`
+		NodeHost         *string `json:"node_host"`
+		DefaultGroupName *string `json:"default_group_name"`
+		SecurityCode     *string `json:"security_code"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&req); err != nil {
 		writeErr(w, http.StatusBadRequest, "请求格式错误")
@@ -936,6 +939,15 @@ func (p *Panel) handleSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		next.NodeHost = v
 	}
+	if req.DefaultGroupName != nil {
+		v := strings.TrimSpace(*req.DefaultGroupName)
+		if !validGroupName(v) {
+			p.mu.Unlock()
+			writeErr(w, http.StatusBadRequest, "默认分组名最长 40 个字符，不能包含控制字符")
+			return
+		}
+		next.DefaultGroupName = v
+	}
 	newCode := ""
 	if req.SecurityCode != nil {
 		raw := securityCodeFromBasePath(*req.SecurityCode)
@@ -963,6 +975,7 @@ func (p *Panel) handleSettings(w http.ResponseWriter, r *http.Request) {
 	base := subBaseForSettings(p.State.Settings)
 	nodeHost := nodeHostForSettings(p.State.Settings)
 	nodeHostRaw := p.State.Settings.NodeHost
+	defaultGroup := p.State.Settings.DefaultGroupName
 	panelBase := p.State.Settings.PanelBasePath
 	user := p.State.Settings.AdminUser
 	p.mu.Unlock()
@@ -981,7 +994,8 @@ func (p *Panel) handleSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok": true, "sub_base": base, "node_host": nodeHostRaw, "node_host_effective": nodeHost,
-		"security_code": securityCodeFromBasePath(panelBase), "base_path": panelBase,
+		"default_group_name": defaultGroup,
+		"security_code":      securityCodeFromBasePath(panelBase), "base_path": panelBase,
 	})
 }
 

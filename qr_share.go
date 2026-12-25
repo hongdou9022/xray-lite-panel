@@ -144,7 +144,7 @@ func (p *Panel) handleClientQRShare(w http.ResponseWriter, r *http.Request, id s
 	exp := now + int64(ttl)
 	settings := p.State.Settings
 	clientID := c.ID
-	group := effectiveGroupName(c)
+	group := effectiveGroupName(c, settings.DefaultGroupName)
 	p.mu.Unlock()
 	url := p.qrShareURL(settings, clientID, group, exp)
 

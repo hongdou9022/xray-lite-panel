@@ -275,6 +275,18 @@
   .toolbar .info { font-size: 12px; color: var(--dim); }
   .toolbar .info b { color: #dbe4ff; font-weight: 650; font-size: 13.5px; margin-right: 7px; }
   .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 15px; margin-bottom: 15px; }
+  .line-tabs { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; overflow-x: auto; padding: 1px 1px 4px; scrollbar-width: thin; }
+  .line-tab { display: inline-flex; align-items: center; gap: 7px; flex-shrink: 0; border: 1px solid var(--border-soft); background: rgba(13, 20, 40, .72); color: var(--muted); padding: 8px 13px; border-radius: 10px; font-size: 12.5px; font-weight: 550; white-space: nowrap; transition: border-color .15s, background .15s, color .15s; }
+  .line-tab:hover { color: #e2e9ff; border-color: rgba(124, 92, 255, .35); }
+  .line-tab.on { color: #fff; border-color: rgba(124, 92, 255, .62); background: linear-gradient(135deg, rgba(124, 92, 255, .28), rgba(56, 189, 248, .12)); }
+  .line-tab .lt-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--dim); flex-shrink: 0; }
+  .line-tab .lt-dot.ok { background: #4ade80; box-shadow: 0 0 6px rgba(74, 222, 128, .5); }
+  .line-tab .lt-dot.off { background: #8f9bbd; }
+  .line-tab .lt-dot.warn { background: #fbbf24; }
+  .line-tab .lt-dot.bad { background: #fb7185; }
+  .line-tab .lt-role { font-size: 9.5px; font-weight: 500; padding: 1px 6px; border-radius: 999px; color: var(--dim); background: rgba(255, 255, 255, .04); border: 1px solid var(--border-soft); }
+  .line-tab .lt-count { min-width: 20px; text-align: center; font-size: 10.5px; font-weight: 600; padding: 1px 6px; border-radius: 999px; color: var(--muted); background: rgba(255, 255, 255, .05); }
+  .line-tab.on .lt-count { color: #fff; background: rgba(124, 92, 255, .35); }
   .client-lines { display: flex; flex-direction: column; gap: 18px; margin-bottom: 15px; }
   .client-line-group { min-width: 0; }
   .client-line-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 13px; margin-bottom: 10px; border-radius: 12px; border: 1px solid var(--border-soft); background: rgba(13, 20, 40, .72); }
@@ -371,6 +383,7 @@
   .form-row input:focus, .form-row select:focus, .form-row textarea:focus { border-color: rgba(124, 92, 255, .55); }
   .form-row select { appearance: none; background-image: linear-gradient(45deg, transparent 50%, #8f9bbd 50%), linear-gradient(135deg, #8f9bbd 50%, transparent 50%); background-position: calc(100% - 16px) 15px, calc(100% - 11px) 15px; background-size: 5px 5px, 5px 5px; background-repeat: no-repeat; padding-right: 28px; }
   .form-two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .sub-pair { align-items: start; }
   .form-hint { font-size: 11px; color: var(--dim); margin-top: 6px; line-height: 1.6; }
   .form-err { color: var(--red); font-size: 12px; min-height: 18px; margin-top: 4px; }
   .drawer-sub { font-size: 11px; color: var(--dim); letter-spacing: .4px; margin: 16px 0 10px; display: flex; align-items: center; gap: 8px; }
@@ -876,6 +889,7 @@
         </div>
       </header>
 
+      <div class="line-tabs" id="clientLineTabs" role="tablist" aria-label="按线路查看客户端"></div>
       <div class="toolbar">
         <div class="info" id="clientsSummary"></div>
         <div class="seg" id="clientFilters"></div>
@@ -960,10 +974,10 @@
           <div class="set-field">
             <div class="lbl">默认分组名 <span class="tag amber" id="defaultGroupTag">未设置</span></div>
             <div class="set-input">
-              <input id="defaultGroupInput" maxlength="40" placeholder="例如 OC（留空 = 未绑定订阅的客户端使用客户端名称）" spellcheck="false">
+              <input id="defaultGroupInput" maxlength="40" placeholder="例如 OC（新建订阅时默认填入，也作为未绑定订阅客户端的默认分组）" spellcheck="false">
               <button class="btn sm grad" id="btnSaveDefaultGroup">保存</button>
             </div>
-            <div class="set-hint">订阅里各线路客户端的分组名统一继承该订阅的分组名（留空则继承订阅名称）；这里的默认分组名只用于未绑定订阅的客户端。会同时写入 v2rayN 的 remarks 和 v2rayNG 的 # 分组备注。
+            <div class="set-hint">新建订阅时「分组名称」会默认填入这里的默认分组名（可修改，留空则继承订阅名称）；它同时也是未绑定订阅客户端的默认分组。订阅里各线路客户端的分组名统一继承该订阅自己的分组名，并会写入 v2rayN 的 remarks 和 v2rayNG 的 # 分组备注。
               <div id="defaultGroupEffective" style="margin-top:3px;color:#9db4ff"></div>
             </div>
           </div>
@@ -1570,14 +1584,16 @@
       </button>
     </div>
     <div class="modal-scroll">
-      <div class="form-two">
+      <div class="form-two sub-pair">
         <div class="form-row">
-          <label for="subName">订阅名称 <small>支持中文，同时用作新建客户端的名称</small></label>
+          <label for="subName">订阅名称 <small>支持中文</small></label>
           <input id="subName" maxlength="32" spellcheck="false" placeholder="中英文/数字/下划线，最长 32 字符">
+          <div class="form-hint">同时用作新建客户端的名称</div>
         </div>
         <div class="form-row">
-          <label for="subGroup">分组名称 <small>留空 = 使用订阅名称；各线路客户端统一继承</small></label>
-          <input id="subGroup" maxlength="40" spellcheck="false" placeholder="订阅分组名，可填中文">
+          <label for="subGroup">分组名称 <small>可填中文</small></label>
+          <input id="subGroup" maxlength="40" spellcheck="false" placeholder="订阅分组名（留空 = 使用订阅名称）">
+          <div class="form-hint" id="subGroupHint">留空 = 使用订阅名称；各线路客户端统一继承</div>
         </div>
       </div>
       <div class="form-row">
@@ -1688,6 +1704,7 @@
   let homePending = false;
   let clientSearch = '';
   let clientFilter = 'all';
+  let clientLineTab = 'all';
   let clientMenuId = null;
   let dragId = null;
   let dragPointerId = null;
@@ -2290,16 +2307,41 @@
     if (!d) return;
     if (clientMenuId) closeClientMenu();
     const lines = clientLineList();
+    if (clientLineTab !== 'all' && !lines.some(l => l.id === clientLineTab)) clientLineTab = 'all';
+    const activeLine = clientLineTab === 'all' ? null : lines.find(l => l.id === clientLineTab);
+    const scopedLines = activeLine ? [activeLine] : lines;
+
+    const globalAll = [];
+    lines.forEach(line => { (line.clients || []).forEach(c => globalAll.push(c)); });
+    const globalCounts = { active: 0, disabled: 0, expired: 0, quota: 0 };
+    globalAll.forEach(c => { if (globalCounts[c.status] != null) globalCounts[c.status]++; });
+    const globalAbnormal = globalAll.length - globalCounts.active;
+    $('clientsPill').textContent = globalAll.length + ' 个客户端 · ' + (globalAbnormal === 0 ? '全部正常' : (globalAbnormal + ' 个需处理'));
+
+    $('clientLineTabs').innerHTML =
+      '<button type="button" class="line-tab' + (clientLineTab === 'all' ? ' on' : '') + '" role="tab" aria-selected="' + (clientLineTab === 'all') + '" data-line-tab="all">' +
+        '<span>全部</span><span class="lt-count">' + globalAll.length + '</span>' +
+      '</button>' +
+      lines.map(line => {
+        const st = line.type === 'local' ? { text: '本机', cls: 'ok' } : nodeStatusMeta(line);
+        const on = clientLineTab === line.id;
+        return '<button type="button" class="line-tab' + (on ? ' on' : '') + '" role="tab" aria-selected="' + on + '" data-line-tab="' + esc(line.id) + '">' +
+          '<span class="lt-dot ' + st.cls + '"></span>' +
+          '<span>' + esc(line.name) + '</span>' +
+          '<span class="lt-role">' + (line.type === 'local' ? '主控' : '从端') + '</span>' +
+          '<span class="lt-count">' + (line.clients || []).length + '</span>' +
+        '</button>';
+      }).join('');
+
     const entries = [];
-    lines.forEach(line => {
+    scopedLines.forEach(line => {
       (line.clients || []).forEach(c => entries.push({ c, line }));
     });
     const all = entries.map(e => e.c);
     const counts = { active: 0, disabled: 0, expired: 0, quota: 0 };
     all.forEach(c => { if (counts[c.status] != null) counts[c.status]++; });
-    const abnormal = all.length - counts.active;
-    $('clientsPill').textContent = all.length + ' 个客户端 · ' + (abnormal === 0 ? '全部正常' : (abnormal + ' 个需处理'));
-    $('clientsSummary').innerHTML = '<b>' + (clientSearch || clientFilter !== 'all' ? '筛选结果' : '全部客户端') + '</b>共 ' + all.length + ' 个 · 正常 ' + counts.active + ' · 停用 ' + counts.disabled + ' · 已过期 ' + counts.expired + (counts.quota ? ' · 流量超额 ' + counts.quota : '');
+    const scopeTitle = clientSearch || clientFilter !== 'all' ? '筛选结果' : (activeLine ? esc(activeLine.name) : '全部客户端');
+    $('clientsSummary').innerHTML = '<b>' + scopeTitle + '</b>共 ' + all.length + ' 个 · 正常 ' + counts.active + ' · 停用 ' + counts.disabled + ' · 已过期 ' + counts.expired + (counts.quota ? ' · 流量超额 ' + counts.quota : '');
     const defs = [['all', '全部', all.length], ['active', '正常', counts.active], ['disabled', '停用', counts.disabled], ['expired', '已过期', counts.expired], ['quota', '超额', counts.quota]];
     $('clientFilters').innerHTML = defs.map(([k, label, n]) =>
       '<button data-filter="' + k + '" class="' + (clientFilter === k ? 'on' : '') + '">' + label + ' ' + n + '</button>').join('');
@@ -2314,7 +2356,7 @@
     const filtering = !!clientSearch || clientFilter !== 'all';
     let shown = 0;
     let idx = 0;
-    const html = lines.map(line => {
+    const html = scopedLines.map(line => {
       const list = (line.clients || []).filter(matches);
       if (filtering && list.length === 0) return '';
       shown += list.length;
@@ -2336,8 +2378,9 @@
     }).join('');
     $('clientGrid').innerHTML = html;
     const empty = $('emptyTip');
-    if (shown === 0) {
-      empty.textContent = all.length === 0 ? '还没有客户端，在「订阅管理」中创建订阅会自动创建并绑定各线路客户端。' : '没有匹配当前搜索 / 筛选条件的客户端。';
+    const renderedEmptyLine = !!(activeLine && !filtering && (activeLine.clients || []).length === 0);
+    if (shown === 0 && !renderedEmptyLine) {
+      empty.textContent = globalAll.length === 0 ? '还没有客户端，在「订阅管理」中创建订阅会自动创建并绑定各线路客户端。' : '没有匹配当前搜索 / 筛选条件的客户端。';
       empty.hidden = false;
     } else {
       empty.hidden = true;
@@ -3148,8 +3191,8 @@
     $('subBaseEffective').textContent = '当前生效的订阅前缀：' + s.sub_base;
     if (!defaultGroupDirty) $('defaultGroupInput').value = s.default_group_name || '';
     $('defaultGroupEffective').textContent = s.default_group_name
-      ? ('当前默认分组：' + s.default_group_name + '（仅未绑定订阅的客户端使用）')
-      : '当前未设置默认分组：未绑定订阅且未单独设置分组名的客户端使用各自的客户端名称';
+      ? ('当前默认分组：' + s.default_group_name + '（新建订阅时默认填入；未绑定订阅客户端也使用）')
+      : '当前未设置默认分组：新建订阅需自行填写分组名，未绑定订阅且未单独设置分组名的客户端使用各自的客户端名称';
     const defaultGroupTag = $('defaultGroupTag');
     defaultGroupTag.textContent = s.default_group_name ? '已设置' : '未设置';
     defaultGroupTag.className = 'tag ' + (s.default_group_name ? 'green' : 'amber');
@@ -3260,7 +3303,11 @@
     $('subModalTitle').textContent = isEdit ? ('编辑订阅 · ' + sub.name) : '新建订阅';
     $('subName').value = isEdit ? (sub.name || '') : '';
     $('subName').disabled = isEdit;
-    $('subGroup').value = isEdit ? (sub.group_name || '') : '';
+    const defaultGroup = (state && state.settings && state.settings.default_group_name) || '';
+    $('subGroup').value = isEdit ? (sub.group_name || '') : defaultGroup;
+    $('subGroupHint').textContent = isEdit
+      ? '留空 = 使用订阅名称；各线路统一继承'
+      : (defaultGroup ? '已填入默认分组名，可修改；各线路统一继承' : '未设置默认分组名；留空 = 使用订阅名称');
     $('subNote').value = isEdit ? (sub.note || '') : '';
     subLimitsDirty = !isEdit;
     let initDays = 0, initQuota = 0, initReset = '';
@@ -4064,6 +4111,13 @@
     clientSearch = $('clientSearchInput').value.trim();
     if (state && currentView === 'clients') renderClients();
   });
+  $('clientLineTabs').addEventListener('click', (ev) => {
+    const b = ev.target.closest('button[data-line-tab]');
+    if (!b) return;
+    clientLineTab = b.dataset.lineTab;
+    clientFilter = 'all';
+    if (state && currentView === 'clients') renderClients();
+  });
   $('clientFilters').addEventListener('click', (ev) => {
     const b = ev.target.closest('button[data-filter]');
     if (!b) return;
@@ -4272,6 +4326,7 @@
         await api('/api/clients', { method: 'POST', body: JSON.stringify({ name, group_name: group, inbound, expire_days: days, quota_gb: quota, reset_period: resetPeriod, note }) });
         toast('已添加客户端');
         closeDrawer();
+        if (clientLineTab !== 'all') clientLineTab = 'local';
         await refresh();
       } else {
         const c = drawerClient();

@@ -11,7 +11,7 @@ services:
     network_mode: host
     environment:
       - ROLE=node
-      - MASTER_URL=https://oc.862863.xyz
+      - MASTER_URL=https://panel.example.com
       - NODE_JOIN_TOKEN=<主控页面生成的一次性加入令牌>
     volumes:
       # 新 VPS 可以是空目录；已有独立面板的 VPS 保留原 panel.json，

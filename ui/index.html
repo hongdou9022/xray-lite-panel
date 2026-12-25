@@ -487,24 +487,57 @@
   .toast.show { opacity: 1; }
   .toast.err { border-color: rgba(251, 113, 133, .5); color: #ffb3ad; }
 
-  /* ===== 实时速率 / 快捷操作 / 备份快照 ===== */
+  /* ===== 实时速率 / 快捷操作 ===== */
   .speed-pill { gap: 5px; }
   .speed-pill b { font-weight: 650; font-variant-numeric: tabular-nums; }
   .speed-pill .up { color: #8ab8ff; }
   .speed-pill .down { color: #7de8c3; }
   .quick-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; }
   .quick-actions .btn { height: 34px; padding: 0 11px; font-size: 12px; }
-  .backup-panel .panel-head { flex-wrap: wrap; }
-  .snap-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 13px 0 5px; padding-top: 12px; border-top: 1px solid var(--border-soft); font-size: 12px; color: var(--muted); flex-wrap: wrap; }
-  .snap-head b { color: #dbe4ff; font-size: 12.5px; }
-  .snap-row { display: flex; align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid var(--border-soft); font-size: 12px; }
-  .snap-row:first-child { border-top: 0; }
-  .snap-row .snap-reason { color: #dbe4ff; font-weight: 600; overflow-wrap: anywhere; }
-  .snap-row .snap-meta { color: var(--dim); font-size: 11px; margin-top: 1px; }
-  .snap-row .snap-time { color: var(--dim); margin-left: auto; white-space: nowrap; font-size: 11.5px; }
-  .snap-row .btn { height: 29px; padding: 0 10px; font-size: 12px; border-radius: 8px; flex-shrink: 0; }
-  .snap-empty { color: var(--dim); font-size: 12px; padding: 8px 0 2px; }
-  .snap-empty.bad { color: var(--red); }
+
+  /* ===== 备份页 ===== */
+  .backup-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 15px; margin-bottom: 15px; align-items: stretch; }
+  .backup-card {
+    position: relative; border-radius: 17px; padding: 18px; min-width: 0; display: flex; flex-direction: column;
+    background: linear-gradient(180deg, rgba(19, 27, 51, .9), rgba(11, 17, 34, .9));
+    border: 1px solid var(--border); box-shadow: 0 12px 34px rgba(0, 0, 0, .28);
+  }
+  .backup-card.accent { border-color: rgba(124, 92, 255, .35); }
+  .bc-top { display: flex; align-items: center; gap: 11px; margin-bottom: 10px; }
+  .bc-icon {
+    width: 42px; height: 42px; border-radius: 13px; display: flex; align-items: center; justify-content: center;
+    color: #fff; flex-shrink: 0;
+  }
+  .bc-icon svg { width: 19px; height: 19px; }
+  .bc-icon.blue { background: linear-gradient(135deg, #4f8dff, #2b5bf0); box-shadow: 0 5px 14px rgba(47, 99, 235, .28); }
+  .bc-icon.amber { background: linear-gradient(135deg, #f59e0b, #d97706); box-shadow: 0 5px 14px rgba(217, 119, 6, .22); }
+  .bc-title { font-size: 15px; font-weight: 750; display: flex; align-items: center; gap: 7px; }
+  .bc-title .tag { font-weight: 500; }
+  .bc-sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+  .bc-desc { font-size: 12px; color: var(--muted); line-height: 1.75; margin: 0 0 10px; }
+  .bc-list { list-style: none; padding: 0; margin: 0 0 13px; display: grid; gap: 6px; font-size: 11.5px; color: #c7d2ee; }
+  .bc-list li { position: relative; padding-left: 15px; line-height: 1.6; }
+  .bc-list li::before { content: ""; position: absolute; left: 0; top: 7px; width: 5px; height: 5px; border-radius: 50%; background: #7c5cff; }
+  .bc-note { font-size: 11.5px; color: var(--muted); line-height: 1.7; padding: 9px 11px; border-radius: 10px; border: 1px solid var(--border-soft); background: rgba(6, 10, 22, .45); margin-bottom: 14px; }
+  .bc-foot { margin-top: auto; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding-top: 12px; border-top: 1px solid var(--border-soft); }
+  .bc-foot .dim { font-size: 11px; }
+  .snap-panel .panel-head { flex-wrap: wrap; }
+  .snap-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin: 2px 0 10px; }
+  .snap-row { display: flex; align-items: center; gap: 12px; padding: 11px 12px; border: 1px solid var(--border-soft); border-radius: 12px; background: rgba(6, 10, 22, .38); margin-top: 8px; font-size: 12px; }
+  .snap-row:first-child { margin-top: 0; }
+  .snap-row.latest { border-color: rgba(124, 92, 255, .35); background: rgba(124, 92, 255, .07); }
+  .snap-num { width: 28px; height: 28px; border-radius: 9px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; background: rgba(124, 142, 255, .12); color: #b7c6ff; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .snap-row.latest .snap-num { background: rgba(124, 92, 255, .25); color: #e4dcff; }
+  .snap-main { min-width: 0; flex: 1; }
+  .snap-row .snap-reason { color: #dbe4ff; font-weight: 600; overflow-wrap: anywhere; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .snap-row .snap-meta { color: var(--dim); font-size: 11px; margin-top: 2px; }
+  .snap-row .snap-time { color: #9db4ff; margin-left: auto; white-space: nowrap; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+  .snap-row .btn { height: 30px; padding: 0 11px; font-size: 12px; border-radius: 8px; flex-shrink: 0; }
+  .snap-empty { color: var(--dim); font-size: 12px; padding: 18px 12px; text-align: center; border: 1px dashed var(--border); border-radius: 12px; }
+  .snap-empty.bad { color: var(--red); border-color: rgba(251, 113, 133, .3); }
+  @media (max-width: 900px) {
+    .backup-grid { grid-template-columns: 1fr; }
+  }
 
   /* ===== 线路 / 节点 ===== */
   .nodes-intro { margin-bottom: 14px; }
@@ -716,6 +749,10 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7"/><path d="M4 10V3"/><path d="M12 21v-9"/><path d="M12 8V3"/><path d="M20 21v-5"/><path d="M20 12V3"/><path d="M1 14h6"/><path d="M9 8h6"/><path d="M17 16h6"/></svg>
       <span>配置</span>
     </button>
+    <button class="rail-item" data-view="backup" title="备份与恢复">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+      <span>备份</span>
+    </button>
     <button class="rail-item" data-view="settings" title="设置">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
       <span>设置</span>
@@ -810,12 +847,12 @@
             <h1>客户端配置</h1>
             <span class="node-pill"><span class="pulse"></span><span id="clientsPill">加载中…</span></span>
           </div>
-          <p class="page-sub">配置线路别名、订阅分组、到期时间、流量配额；点击卡片右上角手柄可拖动排序</p>
+          <p class="page-sub">配置订阅分组、到期时间、流量配额；节点显示名直接使用所属线路名称，点击卡片右上角手柄可拖动排序</p>
         </div>
         <div class="head-actions">
           <div class="search">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-            <input id="clientSearchInput" placeholder="搜索客户端 / 别名 / 分组">
+            <input id="clientSearchInput" placeholder="搜索客户端 / 分组">
           </div>
           <button class="btn grad" id="btnAddClient">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
@@ -836,7 +873,7 @@
           <div class="set-field">
             <div class="lbl">订阅地址前缀 <span class="tag">订阅前缀</span></div>
             <div class="set-input">
-              <input id="subBaseInput" placeholder="例如 https://xrsub.oc.862863.xyz:8443（留空 = 默认 http://公网IP:2096）" spellcheck="false">
+              <input id="subBaseInput" placeholder="例如 https://sub.example.com（留空 = 默认 http://公网IP:2096）" spellcheck="false">
               <button class="btn sm grad" id="btnSaveSubBase">保存</button>
             </div>
             <div class="set-hint">实际订阅链接 = 前缀 + <code id="subPathTip">/sub/</code> + 客户端 token，保存后所有客户端立即更新。
@@ -846,7 +883,7 @@
           <div class="set-field">
             <div class="lbl">线路地址（节点域名） <span class="tag green" id="nodeHostTag">已设置域名</span></div>
             <div class="set-input">
-              <input id="nodeHostInput" placeholder="例如 oc.862863.xyz（留空 = 使用公网 IP）" spellcheck="false">
+              <input id="nodeHostInput" placeholder="例如 panel.example.com（留空 = 使用公网 IP）" spellcheck="false">
               <button class="btn sm grad" id="btnSaveNodeHost">保存</button>
             </div>
             <div class="set-hint">只填纯域名或 IP，不带 http://、端口和路径；留空则回退公网 IP。
@@ -869,7 +906,7 @@
               <input id="lineNameInput" maxlength="40" placeholder="例如 OC（留空 = 本机）" spellcheck="false">
               <button class="btn sm grad" id="btnSaveLineName">保存</button>
             </div>
-            <div class="set-hint">用于在线路管理、订阅卡片和聚合订阅节点名前缀中标识这台主控 VPS；最多 40 个字符，留空恢复为「本机」。
+            <div class="set-hint">用于在线路管理、订阅卡片中标识这台主控 VPS，并直接作为订阅里本机节点的显示名；最多 40 个字符，留空恢复为「本机」。
               <div id="lineNameEffective" style="margin-top:3px;color:#9db4ff"></div>
             </div>
           </div>
@@ -1112,27 +1149,6 @@
         </div>
       </header>
 
-      <section class="panel backup-panel" style="margin-bottom:15px">
-        <div class="panel-head">
-          <h2>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-            备份与配置快照
-          </h2>
-          <div class="row">
-            <button class="btn sm" id="btnDownloadBackup">下载备份</button>
-            <button class="btn sm" id="btnCreateSnapshot">创建快照</button>
-            <button class="btn sm grad" id="btnPickBackup">导入备份</button>
-            <input type="file" id="backupFileInput" accept=".json,application/json" hidden>
-          </div>
-        </div>
-        <div class="cfg-desc" style="margin-bottom:0">
-          下载的备份包含完整状态（管理员信息、入站、客户端、Reality 私钥、UUID、订阅 token）和流量历史，请妥善保管，不要放到公开仓库或公开网盘。
-          导入恢复时会保留<b>当前</b>管理员账号密码、监听端口/路径和 Xray 路径，优先自动保存当前快照，再校验并重载 Xray；失败会自动回滚。
-        </div>
-        <div class="snap-head"><span><b>配置快照</b> · 最近 10 个，修改配置前自动生成，也可手动创建</span><span class="dim">回滚保留现有客户端已用流量计数</span></div>
-        <div id="snapshotList"><div class="snap-empty">加载快照列表…</div></div>
-      </section>
-
       <section class="panel" style="margin-bottom:15px">
         <div class="panel-head">
           <h2>
@@ -1172,7 +1188,84 @@
         </div>
       </section>
     </div>
-  <!-- ===== 设置 ===== -->
+  <!-- ===== 备份与恢复 ===== -->
+    <div id="view-backup" class="page-view" hidden>
+      <header class="page-head">
+        <div>
+          <div class="title-wrap">
+            <h1>备份与恢复</h1>
+            <span class="node-pill"><span class="pulse"></span>本地快照 · 自动保留最近 10 个</span>
+          </div>
+          <p class="page-sub">导出完整备份用于迁移或灾难恢复，也可以回滚到修改前的配置快照</p>
+        </div>
+      </header>
+
+      <section class="backup-grid">
+        <div class="backup-card accent">
+          <div class="bc-top">
+            <div class="bc-icon blue">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            </div>
+            <div>
+              <div class="bc-title">下载完整备份 <span class="tag">JSON</span></div>
+              <div class="bc-sub">面板状态 + 流量历史</div>
+            </div>
+          </div>
+          <p class="bc-desc">完整备份包含恢复服务所需的全部数据，可用于换机部署或灾难恢复。</p>
+          <ul class="bc-list">
+            <li>管理员信息、入站与客户端配置</li>
+            <li>Reality 私钥、UUID、订阅 token</li>
+            <li>客户端已用流量与流量历史</li>
+          </ul>
+          <div class="bc-note">文件包含敏感信息，请只通过 HTTPS 下载并妥善保管，不要放到公开仓库或公开网盘。</div>
+          <div class="bc-foot">
+            <button class="btn grad" id="btnDownloadBackup">下载备份</button>
+            <span class="dim">文件名自动附带导出时间</span>
+          </div>
+        </div>
+
+        <div class="backup-card">
+          <div class="bc-top">
+            <div class="bc-icon amber">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            </div>
+            <div>
+              <div class="bc-title">导入备份恢复</div>
+              <div class="bc-sub">从备份 JSON 还原面板状态</div>
+            </div>
+          </div>
+          <p class="bc-desc">上传之前导出的备份文件，校验通过后恢复配置并自动重载 Xray。</p>
+          <ul class="bc-list">
+            <li>保留当前管理员账号密码</li>
+            <li>保留当前监听端口、面板路径与 Xray 路径</li>
+            <li>导入前自动创建当前配置快照，失败自动回滚</li>
+          </ul>
+          <div class="bc-note">主从运行身份不会改变：当前 role、节点凭据与主从关系都会保留。</div>
+          <div class="bc-foot">
+            <button class="btn" id="btnPickBackup">选择备份文件</button>
+            <input type="file" id="backupFileInput" accept=".json,application/json" hidden>
+            <span class="dim">仅支持本面板导出的 JSON</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel snap-panel">
+        <div class="panel-head">
+          <h2>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>
+            配置快照 <span class="tag" id="backupSnapCount" style="margin-left:4px">0 个</span>
+          </h2>
+          <button class="btn sm grad" id="btnCreateSnapshot">创建快照</button>
+        </div>
+        <div class="snap-toolbar">
+          <span>修改配置或客户端前自动生成，也可手动创建；最多保留最近 10 个</span>
+          <span>回滚保留现有客户端已用流量计数</span>
+        </div>
+        <div id="snapshotList"><div class="snap-empty">加载快照列表…</div></div>
+      </section>
+    </div>
+
+    <!-- ===== 设置 ===== -->
     <div id="view-settings" class="page-view" hidden>
       <header class="page-head">
         <div>
@@ -1273,9 +1366,9 @@
         <input id="cliName" maxlength="32" spellcheck="false" placeholder="英文/数字/下划线，最长 32 字符">
       </div>
       <div class="form-row">
-        <label for="cliAlias">线路别名 <small>节点在客户端里显示的名称</small></label>
-        <input id="cliAlias" maxlength="40" spellcheck="false" placeholder="留空 = 使用客户端名称">
-        <div class="form-hint">留空则使用客户端名称；只影响订阅里的显示名，不影响流量统计。</div>
+        <label for="cliAlias">线路别名 <small>直接使用所属线路名称</small></label>
+        <input id="cliAlias" disabled placeholder="由线路名称决定">
+        <div class="form-hint">节点在客户端里显示的名称直接使用所属线路名称；本机线路名称可在「客户端 → 订阅与线路设置」中修改。</div>
       </div>
       <div class="form-row">
         <label for="cliGroup">订阅分组名 <small>留空 = 默认分组 / 客户端名称</small></label>
@@ -1401,7 +1494,7 @@
       </div>
       <div class="form-row">
         <label for="nodeHost">线路地址（节点域名） <small>填纯域名或 IP</small></label>
-        <input id="nodeHost" maxlength="253" spellcheck="false" placeholder="例如 os.862863.xyz（留空 = 使用该 VPS 上报的公网 IP）">
+        <input id="nodeHost" maxlength="253" spellcheck="false" placeholder="例如 node.example.com（留空 = 使用该 VPS 上报的公网 IP）">
       </div>
       <div id="nodeBootstrapSection">
         <div class="form-row">
@@ -1419,7 +1512,7 @@
           </div>
           <div class="form-row">
             <label for="nodeSni">Reality SNI <small>可选</small></label>
-            <input id="nodeSni" spellcheck="false" placeholder="留空使用默认 www.microsoft.com">
+            <input id="nodeSni" spellcheck="false" placeholder="留空使用默认 www.oracle.com">
           </div>
         </div>
       </div>
@@ -1448,7 +1541,7 @@
       </div>
       <div class="join-block">
         <div class="lbl">主控地址（MASTER_URL）</div>
-        <div class="join-val"><input id="joinMasterUrl" spellcheck="false" placeholder="https://oc.862863.xyz"><button type="button" class="btn sm" id="btnCopyJoinMaster">复制</button></div>
+        <div class="join-val"><input id="joinMasterUrl" spellcheck="false" placeholder="https://panel.example.com"><button type="button" class="btn sm" id="btnCopyJoinMaster">复制</button></div>
         <div class="set-hint" style="margin-top:5px">从端需要能出站访问这个地址的 <code>/node-api/</code>；如果当前是通过 SSH 隧道 / 本机地址打开面板，请改成从端可访问的公网地址。</div>
       </div>
       <div class="join-block">
@@ -1548,7 +1641,7 @@
 (function () {
   const BASE = location.pathname.replace(/\/+$/, ''); // '' or '/<security code>'
   const GI = 1024 * 1024 * 1024;
-  const VIEWS = ['home', 'nodes', 'clients', 'subscriptions', 'traffic', 'logs', 'config', 'settings'];
+  const VIEWS = ['home', 'nodes', 'clients', 'subscriptions', 'traffic', 'logs', 'config', 'backup', 'settings'];
   const RANGE_NAMES = { '1d': '近 1 天', '3d': '近 3 天', '7d': '近 7 天', '30d': '近 30 天', 'month': '本月', 'months': '按月（近 12 个月）' };
   const HOME_RANGE_NAMES = { '7d': '近 7 天', '30d': '近 30 天', 'month': '本月', 'months': '近 12 个月' };
   const STATUS_META = {
@@ -1790,6 +1883,7 @@
     } else if (v === 'config') {
       loadGlobalConfig();
       loadInbounds();
+    } else if (v === 'backup') {
       loadSnapshots();
     } else if (v === 'settings') {
       renderSettings();
@@ -2020,7 +2114,7 @@
       const quota = c.quota_bytes > 0 ? ' / ' + fmtBytes(c.quota_bytes) : '';
       return '<tr>' +
         '<td><div class="who"><div class="avatar ' + avatarClass(i) + '">' + esc(initialOf(c.name)) + '</div>' +
-        '<div><div class="nm">' + (c.pinned ? '<span class="pin-mini" title="已置顶">' + ICON_PIN + '</span>' : '') + esc(c.name) + '</div><div class="sub">别名 · ' + esc(c.alias_effective || c.name) + '</div></div></div></td>' +
+        '<div><div class="nm">' + (c.pinned ? '<span class="pin-mini" title="已置顶">' + ICON_PIN + '</span>' : '') + esc(c.name) + '</div><div class="sub">线路别名 · ' + esc(c.alias_effective || c.name) + '</div></div></div></td>' +
         '<td><span class="tag ' + ((inboundByKey(c.inbound) || {}).protocol === 'vless' ? 'violet' : '') + '">' + esc(c.inbound_name || c.inbound) + '</span></td>' +
         '<td><span class="status ' + st.cls + '"><span class="dot"></span>' + st.text + '</span></td>' +
         '<td class="small">' + (c.expire_at ? exp.html : '<span class="muted">永久有效</span>') + '</td>' +
@@ -2069,7 +2163,7 @@
     if (!lineNameDirty) $('lineNameInput').value = s.line_name && s.line_name !== '本机' ? s.line_name : '';
     $('lineNameTag').textContent = s.line_name || '本机';
     $('lineNameTag').className = 'tag ' + (s.line_name && s.line_name !== '本机' ? 'green' : 'amber');
-    $('lineNameEffective').textContent = '当前本机线路名称：' + (s.line_name || '本机') + '（多线路订阅中节点名会带「线路名-别名」前缀）';
+    $('lineNameEffective').textContent = '当前本机线路名称：' + (s.line_name || '本机') + '（订阅中的本机节点别名会直接使用该名称）';
 
     const all = d.clients || [];
     const counts = { active: 0, disabled: 0, expired: 0, quota: 0 };
@@ -2113,7 +2207,7 @@
       const groupTagCls = c.group_effective && c.group_effective !== c.name ? 'amber' : '';
       return '<article class="client-card' + (c.pinned ? ' pinned' : '') + '" data-id="' + esc(c.id) + '">' +
         '<div class="cc-top"><div class="avatar ' + avatarClass(i) + '">' + esc(initialOf(c.name)) + '</div>' +
-        '<div style="min-width:0;flex:1"><div class="cc-name">' + esc(c.name) + '</div><div class="cc-alias">别名 · ' + esc(c.alias_effective || c.name) + '</div></div>' +
+        '<div style="min-width:0;flex:1"><div class="cc-name">' + esc(c.name) + '</div><div class="cc-alias">线路别名 · ' + esc(c.alias_effective || c.name) + '</div></div>' +
         '<div class="cc-side"><span class="status ' + st.cls + ' cc-status"><span class="dot"></span>' + st.text + '</span>' +
         '<button class="drag-handle" type="button" data-act="drag" data-id="' + esc(c.id) + '" title="按住拖动排序" aria-label="拖动排序">' + ICON_GRIP + '</button></div></div>' +
         '<div class="cc-tags">' +
@@ -2123,8 +2217,7 @@
         '<span class="tag ' + groupTagCls + '">分组 ' + esc(c.group_effective || c.name) + '</span>' +
         (c.subscription_name ? '<span class="tag green" title="已关联订阅；改名、切换入站、删除、重置凭据需先在订阅管理中移除该线路">订阅 ' + esc(c.subscription_name) + '</span>' : '') +
         '</div>' +
-        '<div class="kv-line" style="border-top:0;padding-top:0"><span>线路别名</span><b>' + esc(c.alias_effective || c.name) +
-        ' <button class="link-btn" data-act="alias" data-id="' + esc(c.id) + '">修改</button></b></div>' +
+        '<div class="kv-line" style="border-top:0;padding-top:0"><span>线路别名</span><b>' + esc(c.alias_effective || c.name) + '</b></div>' +
         '<div class="kv-line"><span>订阅分组名</span><b>' + esc(c.group_effective || c.name) +
         ' <button class="link-btn" data-act="group" data-id="' + esc(c.id) + '">修改</button></b></div>' +
         '<div class="kv-line"><span>有效期</span><b>' + ICON_CLOCK + (c.expire_at ? exp.html : '永久有效') + '</b></div>' +
@@ -2355,7 +2448,7 @@
       $('cliName').value = '';
       $('cliName').disabled = false;
       $('cliInbound').disabled = false;
-      $('cliAlias').value = '';
+      $('cliAlias').value = remoteNode ? remoteNode.name : lineNameLocal();
       $('cliGroup').value = '';
       $('cliDays').value = '0';
       $('cliQuota').value = '0';
@@ -2376,7 +2469,7 @@
       const c = client;
       const srvNow = remoteNode ? ((nodesData && nodesData.server_time) || state.server_time) : state.server_time;
       $('cliName').value = c.name || '';
-      $('cliAlias').value = c.alias || '';
+      $('cliAlias').value = remoteNode ? remoteNode.name : lineNameLocal();
       $('cliGroup').value = c.group_name || '';
       $('cliInbound').value = c.inbound || '';
       const days = c.expire_at ? Math.max(1, Math.round((c.expire_at - srvNow) / 86400)) : 0;
@@ -3772,7 +3865,6 @@
     if (act === 'menu') { openClientMenu(btn, c); return; }
     if (act === 'drag') return;
     if (act === 'edit') { openDrawer('edit', c, null); return; }
-    if (act === 'alias') { openDrawer('edit', c, 'cliAlias'); return; }
     if (act === 'group') { openDrawer('edit', c, 'cliGroup'); return; }
     if (act === 'toggle') {
       btn.disabled = true;
@@ -3864,7 +3956,6 @@
     const err = $('cliErr');
     err.textContent = '';
     const name = $('cliName').value.trim();
-    const alias = $('cliAlias').value.trim();
     const group = $('cliGroup').value.trim();
     const inbound = $('cliInbound').value;
     const note = $('cliNote').value.trim();
@@ -3872,7 +3963,7 @@
     const quotaStr = $('cliQuota').value.trim();
     const resetPeriod = $('cliResetPeriod').value;
     if (!/^[A-Za-z0-9_.-]{1,32}$/.test(name)) { err.textContent = '名称只能包含字母、数字、下划线、点、连字符，最长 32 字符'; $('cliName').focus(); return; }
-    if (alias.length > 40 || group.length > 40) { err.textContent = '别名和分组名最长 40 个字符'; return; }
+    if (group.length > 40) { err.textContent = '分组名最长 40 个字符'; return; }
     if (!inbound) { err.textContent = '请选择绑定入站'; return; }
     const days = Number(daysStr), quota = Number(quotaStr);
     if (daysStr === '' || !isFinite(days) || days < 0) { err.textContent = '有效期天数无效'; $('cliDays').focus(); return; }
@@ -3881,7 +3972,7 @@
     btn.disabled = true;
     try {
       if (drawerMode === 'add') {
-        await api('/api/clients', { method: 'POST', body: JSON.stringify({ name, alias, group_name: group, inbound, expire_days: days, quota_gb: quota, reset_period: resetPeriod, note }) });
+        await api('/api/clients', { method: 'POST', body: JSON.stringify({ name, group_name: group, inbound, expire_days: days, quota_gb: quota, reset_period: resetPeriod, note }) });
         toast('已添加客户端');
         closeDrawer();
         await refresh();
@@ -3890,7 +3981,6 @@
         if (!c) { closeDrawer(); return; }
         const payload = {};
         if (name !== c.name) payload.name = name;
-        if (alias !== (c.alias || '')) payload.alias = alias;
         if (group !== (c.group_name || '')) payload.group_name = group;
         if (inbound !== c.inbound) payload.inbound = inbound;
         if (note !== (c.note || '')) payload.note = note;
@@ -4029,16 +4119,23 @@
   // ================= 备份 / 恢复 / 配置快照 =================
   function renderSnapshots(list) {
     const box = $('snapshotList');
-    if (!list || !list.length) {
-      box.innerHTML = '<div class="snap-empty">还没有配置快照。修改配置前会自动创建快照，也可以点上方「创建快照」手动保存。</div>';
+    const countEl = $('backupSnapCount');
+    list = list || [];
+    if (countEl) countEl.textContent = list.length + ' 个';
+    if (!list.length) {
+      box.innerHTML = '<div class="snap-empty">还没有配置快照。修改配置或客户端前会自动创建快照，也可以点右上角「创建快照」手动保存。</div>';
       return;
     }
-    box.innerHTML = list.map(s => {
+    const now = (state && state.server_time) || Math.floor(Date.now() / 1000);
+    box.innerHTML = list.map((s, i) => {
       const reason = s.reason || '配置快照';
-      return '<div class="snap-row">' +
-        '<div><div class="snap-reason">' + esc(reason) + '</div>' +
-        '<div class="snap-meta">' + Number(s.client_count || 0) + ' 个客户端</div></div>' +
-        '<span class="snap-time">' + esc(fmtDateTime(s.created_at)) + '</span>' +
+      const when = fmtDateTime(s.created_at);
+      const ago = fmtAgo(s.created_at, now);
+      return '<div class="snap-row' + (i === 0 ? ' latest' : '') + '">' +
+        '<div class="snap-num">' + String(i + 1).padStart(2, '0') + '</div>' +
+        '<div class="snap-main"><div class="snap-reason">' + esc(reason) + (i === 0 ? '<span class="tag green">最新</span>' : '') + '</div>' +
+        '<div class="snap-meta">' + Number(s.client_count || 0) + ' 个客户端 · ' + esc(ago) + '</div></div>' +
+        '<span class="snap-time" title="' + esc(when) + '">' + esc(when) + '</span>' +
         '<button class="btn sm" data-snap-id="' + esc(s.id) + '" data-snap-reason="' + esc(reason) + '">回滚</button>' +
         '</div>';
     }).join('');

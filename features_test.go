@@ -132,7 +132,7 @@ func testState(now int64, xrayBin, xrayConfig string) *State {
 			AdminUser: "cloud", AdminPassHash: "hash", SessionSecret: "session-secret",
 			PanelListen: "127.0.0.1:2053", PanelBasePath: "/panel",
 			SubListen: "127.0.0.1:2096", SubPath: "/sub/",
-			PublicHost: "129.154.61.212", SubPublicBase: "https://xrsub.example.com:8443", NodeHost: "oc.example.com",
+			PublicHost: "203.0.113.10", SubPublicBase: "https://xrsub.example.com:8443", NodeHost: "oc.example.com",
 			XrayBin: xrayBin, XrayConfig: xrayConfig, APIPort: 62789,
 		},
 		Inbounds: []*InboundDef{inb},

@@ -29,7 +29,7 @@ type Settings struct {
 	// "http://<PublicHost>:<SubListen port>".
 	SubPublicBase string `json:"sub_public_base,omitempty"`
 	// NodeHost overrides the address placed inside subscription/share links
-	// (e.g. "oc.862863.xyz"). Empty means use PublicHost (usually the IP).
+	// (e.g. "panel.example.com"). Empty means use PublicHost (usually the IP).
 	NodeHost string `json:"node_host,omitempty"`
 	// DefaultGroupName is the fallback subscription group name for clients that
 	// don't set their own GroupName. Empty means fall back to the client name.

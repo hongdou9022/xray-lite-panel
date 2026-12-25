@@ -802,7 +802,7 @@ func (p *Panel) subscriptionViewLocked(sub *Subscription, now int64) map[string]
 				row["quota_bytes"] = c.QuotaBytes
 				row["used_up"] = c.UsedUp
 				row["used_down"] = c.UsedDown
-				row["alias"] = c.Alias
+				row["alias"] = row["line_name"]
 				row["reset_period"] = c.ResetPeriod
 				if c.Status(now) == "active" && func() bool {
 					in := p.findInboundLocked(c.Inbound)
@@ -844,7 +844,7 @@ func (p *Panel) subscriptionViewLocked(sub *Subscription, now int64) map[string]
 			row["quota_bytes"] = c.QuotaBytes
 			row["used_up"] = c.UsedUp
 			row["used_down"] = c.UsedDown
-			row["alias"] = c.Alias
+			row["alias"] = row["line_name"]
 			row["reset_period"] = c.ResetPeriod
 			if c.Status(now) == "active" && func() bool {
 				in := inboundByKeyIn(n.Inbounds, c.Inbound)
@@ -874,8 +874,9 @@ type proxyNode struct {
 }
 
 // collectSubscriptionNodesLocked returns active nodes of a subscription in
-// line order. Node names are prefixed with the line name when more than one
-// node is present so aliases stay unambiguous across VPS lines.
+// line order. Each node is displayed using its line name directly (the local
+// line uses Settings.LineName, remote lines use their configured node name),
+// so aliases stay unambiguous across VPS lines.
 func (p *Panel) collectSubscriptionNodesLocked(sub *Subscription, now int64) []proxyNode {
 	if sub == nil {
 		return nil
@@ -928,13 +929,12 @@ func (p *Panel) collectSubscriptionNodesLocked(sub *Subscription, now int64) []p
 }
 
 func displayNodes(nodes []proxyNode) []proxyNode {
-	multi := len(nodes) > 1
 	seen := map[string]int{}
 	out := make([]proxyNode, 0, len(nodes))
 	for _, pn := range nodes {
-		alias := effectiveAlias(pn.client)
-		if multi && pn.line != "" {
-			alias = pn.line + "-" + alias
+		alias := strings.TrimSpace(pn.line)
+		if alias == "" {
+			alias = effectiveAlias(pn.client)
 		}
 		base := alias
 		seen[base]++

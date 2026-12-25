@@ -516,7 +516,7 @@ func (p *Panel) nodeViewLocked(n *Node, now int64) map[string]any {
 			"enable": c.Enable, "status": c.Status(now),
 			"expire_at": c.ExpireAt, "quota_bytes": c.QuotaBytes,
 			"used_up": c.UsedUp, "used_down": c.UsedDown, "used_total": c.UsedUp + c.UsedDown,
-			"group_name": c.GroupName, "alias": c.Alias, "alias_effective": effectiveAlias(c),
+			"group_name": c.GroupName, "alias": "", "alias_effective": n.Name,
 			"note": c.Note, "created_at": c.CreatedAt,
 			"reset_period": c.ResetPeriod, "last_reset_at": c.LastResetAt,
 			"next_reset_at":     nextResetAt(c, now),

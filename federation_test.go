@@ -62,6 +62,7 @@ func newManagedNodePanel(t *testing.T, joined bool) *Panel {
 func TestNodeJoinPollAndAggregateSubscription(t *testing.T) {
 	now := time.Now().Unix()
 	m := makeTestPanel(t, now)
+	m.State.Settings.LineName = "OC"
 	srv := httptest.NewServer(m.webHandler())
 	defer srv.Close()
 
@@ -184,11 +185,11 @@ func TestNodeJoinPollAndAggregateSubscription(t *testing.T) {
 	if err != nil {
 		t.Fatalf("sub base64 decode: %v", err)
 	}
-	if !strings.Contains(string(raw), "vless://"+remoteClientID+"@os.example.com:8443") || !strings.Contains(string(raw), "#alice") {
+	if !strings.Contains(string(raw), "vless://"+remoteClientID+"@os.example.com:8443") || !strings.Contains(string(raw), "#os") {
 		t.Fatalf("unexpected base64 link: %s", raw)
 	}
 	rec = fetch("?format=clash")
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `name: "alice"`) || !strings.Contains(rec.Body.String(), "server: os.example.com") {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `name: "os"`) || !strings.Contains(rec.Body.String(), "server: os.example.com") {
 		t.Fatalf("clash output bad: %d %s", rec.Code, rec.Body.String())
 	}
 	rec = fetch("?format=json")
@@ -199,7 +200,7 @@ func TestNodeJoinPollAndAggregateSubscription(t *testing.T) {
 		t.Fatal("aggregate subscription must not emit unified userinfo header")
 	}
 
-	// 5. Add the local line: auto-creates a local client and prefixes node names.
+	// 5. Add the local line: auto-creates a local client and uses line names as node aliases.
 	rr = callHandler(m.handleSubscriptionItem, http.MethodPost, "/api/subscriptions/"+subID+"/update", map[string]any{
 		"lines": []string{LocalLineID, nodeID},
 	})
@@ -221,11 +222,28 @@ func TestNodeJoinPollAndAggregateSubscription(t *testing.T) {
 		t.Fatalf("expected 2 aggregate links, got %d: %s", len(links), raw)
 	}
 	joined := string(raw)
-	if !strings.Contains(joined, "#本机-alice") && !strings.Contains(joined, urlPathEscapeForTest("本机-alice")) {
-		t.Fatalf("local node alias not prefixed: %s", joined)
+	if !strings.Contains(joined, "#OC") && !strings.Contains(joined, urlPathEscapeForTest("OC")) {
+		t.Fatalf("local node should use local line name directly: %s", joined)
+	}
+	if !strings.Contains(joined, "#os") {
+		t.Fatalf("remote node should use remote line name directly: %s", joined)
+	}
+	if strings.Contains(joined, "OC-alice") || strings.Contains(joined, "os-alice") {
+		t.Fatalf("aggregate node alias must not include client alias: %s", joined)
 	}
 	if !strings.Contains(joined, "@os.example.com:8443") || !strings.Contains(joined, "@oc.example.com:443") {
 		t.Fatalf("missing either line in aggregate: %s", joined)
+	}
+	// Single-client subscription link also follows the local line name directly.
+	reqSingle := httptest.NewRequest(http.MethodGet, "/sub/"+localClient.Token, nil)
+	recSingle := httptest.NewRecorder()
+	sub.ServeHTTP(recSingle, reqSingle)
+	if recSingle.Code != http.StatusOK {
+		t.Fatalf("single local client sub: %d", recSingle.Code)
+	}
+	singleRaw, _ := base64.StdEncoding.DecodeString(strings.TrimSpace(recSingle.Body.String()))
+	if !strings.Contains(string(singleRaw), "#OC") || strings.Contains(string(singleRaw), "#alice") {
+		t.Fatalf("single local client sub should use line name: %s", singleRaw)
 	}
 
 	// Local client shows its subscription and is protected from direct delete/rename.

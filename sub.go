@@ -27,7 +27,7 @@ func subBaseForSettings(s Settings) string {
 }
 
 // nodeHostForSettings returns the address written into share/subscription links.
-// Settings.NodeHost (e.g. "oc.862863.xyz") takes precedence over PublicHost so
+// Settings.NodeHost (e.g. "panel.example.com") takes precedence over PublicHost so
 // clients never have to connect to a bare IP.
 func nodeHostForSettings(s Settings) string {
 	if h := strings.TrimSpace(s.NodeHost); h != "" {
@@ -134,6 +134,7 @@ func (p *Panel) subHandler() http.Handler {
 		var client Client
 		var def InboundDef
 		found, defFound := false, false
+		lineName := ""
 		if token != "" {
 			if c := p.findClientByTokenLocked(token); c != nil {
 				client = *c
@@ -142,6 +143,7 @@ func (p *Panel) subHandler() http.Handler {
 					def = *in
 					defFound = true
 				}
+				lineName = p.effectiveLineNameLocked()
 			}
 		}
 		p.mu.Unlock()
@@ -150,6 +152,8 @@ func (p *Panel) subHandler() http.Handler {
 			http.NotFound(w, r)
 			return
 		}
+		// Node display name always follows the local line name directly.
+		client.Alias = lineName
 		status := client.Status(time.Now().Unix())
 		if status != "active" {
 			http.Error(w, "subscription "+status, http.StatusForbidden)

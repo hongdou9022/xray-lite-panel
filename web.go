@@ -374,13 +374,14 @@ func (p *Panel) handleOverview(w http.ResponseWriter, r *http.Request) {
 		if sub := p.findSubscriptionByClientLocked(LocalLineID, c.ID); sub != nil {
 			subName = sub.Name
 		}
+		lineName := p.effectiveLineNameLocked()
 		views = append(views, map[string]any{
 			"id": c.ID, "name": c.Name, "inbound": c.Inbound, "inbound_name": inName,
 			"enable": c.Enable, "status": c.Status(now),
 			"expire_at": c.ExpireAt, "quota_bytes": c.QuotaBytes,
 			"used_up": c.UsedUp, "used_down": c.UsedDown, "used_total": c.UsedUp + c.UsedDown,
 			"group_name": c.GroupName, "group_effective": effectiveGroupName(c, s.DefaultGroupName),
-			"alias": c.Alias, "alias_effective": effectiveAlias(c),
+			"alias": "", "alias_effective": lineName,
 			"sub_url":       subURL,
 			"sub_url_clash": appendQuery(subURL, "format=clash"),
 			"sub_url_json":  appendQuery(subURL, "format=json"),

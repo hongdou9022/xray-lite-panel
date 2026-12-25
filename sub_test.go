@@ -76,6 +76,27 @@ func TestSubLinkGroupRemarksAndFragment(t *testing.T) {
 	}
 }
 
+func TestSubscriptionFilenameHeader(t *testing.T) {
+	rr := httptest.NewRecorder()
+	setSubscriptionFilename(rr, "家庭 订阅#1")
+	cd := rr.Header().Get("Content-Disposition")
+	want := "filename*=UTF-8''%E5%AE%B6%E5%BA%AD%20%E8%AE%A2%E9%98%85%231"
+	if !strings.Contains(cd, "attachment;") || !strings.Contains(cd, want) || !strings.Contains(cd, `filename="subscription"`) {
+		t.Fatalf("unexpected Content-Disposition: %q", cd)
+	}
+	rr = httptest.NewRecorder()
+	setSubscriptionFilename(rr, "dan\r\nX-Injected: 1")
+	cd = rr.Header().Get("Content-Disposition")
+	if strings.ContainsAny(cd, "\r\n") || !strings.Contains(cd, `filename="danX-Injected__1"`) || !strings.Contains(cd, "filename*=UTF-8''danX-Injected%3A%201") {
+		t.Fatalf("header injection not sanitized: %q", cd)
+	}
+	rr = httptest.NewRecorder()
+	setSubscriptionFilename(rr, "   ")
+	if cd := rr.Header().Get("Content-Disposition"); cd != "" {
+		t.Fatalf("blank name should not set header: %q", cd)
+	}
+}
+
 func TestSettingsDefaultGroupName(t *testing.T) {
 	p := makeTestPanel(t, time.Now().Unix())
 	post := func(body string) *httptest.ResponseRecorder {

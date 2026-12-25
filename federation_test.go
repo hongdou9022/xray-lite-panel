@@ -366,8 +366,11 @@ func TestNodeJoinPollAndAggregateSubscription(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(clashBody, `name: "os"`) || !strings.Contains(clashBody, "server: os.example.com") {
 		t.Fatalf("clash output bad: %d %s", rec.Code, clashBody)
 	}
-	if !strings.Contains(clashBody, "proxy-groups:") || !strings.Contains(clashBody, `      - "os"`) || !strings.Contains(clashBody, "rules:") || !strings.Contains(clashBody, "MATCH,节点选择") {
+	if !strings.Contains(clashBody, "proxy-groups:") || !strings.Contains(clashBody, `      - "os"`) || !strings.Contains(clashBody, "rules:") || !strings.Contains(clashBody, "MATCH,节点选择") || !strings.Contains(clashBody, "support-x25519mlkem768: true") {
 		t.Fatalf("clash output missing complete profile structure: %s", clashBody)
+	}
+	if cd := rec.Header().Get("Content-Disposition"); !strings.Contains(cd, `filename="alice"`) || !strings.Contains(cd, "filename*=UTF-8''alice") {
+		t.Fatalf("subscription filename header = %q", cd)
 	}
 	rec = fetch("?format=json")
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"server": "os.example.com"`) {

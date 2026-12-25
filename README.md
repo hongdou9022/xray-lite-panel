@@ -6,7 +6,7 @@
 
 - 单管理员登录（bcrypt + HMAC 签名 Session Cookie，登录失败限速）
 - 客户端管理：添加 / 启用 / 停用 / 删除；按 **到期时间** 与 **流量上限** 自动下线，也可以在网页上一键停用让订阅立即失效
-- 订阅分发统一通过「订阅」页的聚合订阅链接完成（`/sub/<token>` 单客户端接口保留兼容，面板客户端页不再展示单独的订阅链接 / 二维码）；默认输出 v2rayN 兼容的 base64，加 `?format=clash` 输出完整 Clash Meta YAML（含 `proxies`、`proxy-groups` 与 `rules`，FlClash / Clash Plus 等客户端可直接识别全部线路），`?format=json` 输出结构化 JSON；单客户端接口附带 `Subscription-Userinfo` 流量/到期头
+- 订阅分发统一通过「订阅」页的聚合订阅链接完成（`/sub/<token>` 单客户端接口保留兼容，面板客户端页不再展示单独的订阅链接 / 二维码）；默认输出 v2rayN 兼容的 base64，加 `?format=clash` 输出完整 Clash Meta YAML（含 `proxies`、`proxy-groups` 与 `rules`，FlClash / Clash Plus 等客户端可直接识别全部线路；REALITY 节点带 `support-x25519mlkem768: true`，适配 Xray 26.9.9+ 强制要求的 X25519MLKEM768）；订阅响应带 `Content-Disposition`（含 RFC 5987 `filename*`），FlClash 等客户端会把配置名显示为订阅名称，`?format=json` 输出结构化 JSON；单客户端接口附带 `Subscription-Userinfo` 流量/到期头
 - **客户端 / 订阅名称支持中文**：名称可包含中英文、数字、`_` `.` `-`，最长 32 个字符（会同时写入 Xray stats 的 email 与订阅节点名，不再限定纯 ASCII）
 - **订阅地址前缀可自定义**：在「订阅」页顶部填写 `https://xrsub.example.com` 这类前缀（例如 Caddy/反代后的地址），所有订阅链接立即替换为该前缀
 - **入站监听地址 / 对外端口分离**：每个入站可设置 `listen`（Xray 实际监听地址，默认 `0.0.0.0`）和 `public_port`（分享/订阅链接里对外公布的端口，默认等于 `port`）。配合 443 上的 SNI 分流器（如 HAProxy）时，Xray Reality 入站可监听 `127.0.0.1:9443`、`public_port` 仍为 `443`，订阅链接无需带非标端口，客户端无感

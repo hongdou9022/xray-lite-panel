@@ -194,6 +194,7 @@ func (p *Panel) subHandler() http.Handler {
 
 		w.Header().Set("Content-Type", ctype)
 		w.Header().Set("Cache-Control", "no-store")
+		setSubscriptionFilename(w, effectiveAlias(&client))
 		w.Header().Set("Subscription-Userinfo", strings.Join(parts, "; "))
 		_, _ = w.Write([]byte(body))
 	})
@@ -268,6 +269,9 @@ func appendClashProxy(b *strings.Builder, c *Client, def *InboundDef, host strin
 			b.WriteString("    reality-opts:\n")
 			fmt.Fprintf(b, "      public-key: %s\n", sh.PublicKey)
 			fmt.Fprintf(b, "      short-id: %q\n", sh.ShortID)
+			// Xray 26.9.9+ requires the post-quantum X25519MLKEM768 key share
+			// in REALITY ClientHello; Mihomo disables it by default.
+			b.WriteString("      support-x25519mlkem768: true\n")
 		}
 	case "vmess":
 		b.WriteString("    type: vmess\n")
@@ -287,6 +291,40 @@ func appendClashProxy(b *strings.Builder, c *Client, def *InboundDef, host strin
 			b.WriteString("    network: tcp\n")
 		}
 	}
+}
+
+// setSubscriptionFilename tells Clash-family clients (e.g. FlClash) the
+// subscription's display name through Content-Disposition. Both RFC 5987
+// filename* (UTF-8, handles Chinese) and an ASCII filename fallback are sent.
+func setSubscriptionFilename(w http.ResponseWriter, name string) {
+	name = strings.TrimSpace(name)
+	name = strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return -1
+		}
+		return r
+	}, name)
+	if name == "" {
+		return
+	}
+	var fb strings.Builder
+	hasLetter := false
+	for _, r := range name {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z':
+			hasLetter = true
+			fb.WriteRune(r)
+		case r >= '0' && r <= '9', r == '.', r == '_', r == '-':
+			fb.WriteRune(r)
+		default:
+			fb.WriteByte('_')
+		}
+	}
+	fallback := strings.Trim(fb.String(), "._-")
+	if !hasLetter || fallback == "" {
+		fallback = "subscription"
+	}
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q; filename*=UTF-8''%s", fallback, strings.ReplaceAll(url.QueryEscape(name), "+", "%20")))
 }
 
 // appendClashProfileTail appends the policy group and rule that make the

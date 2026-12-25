@@ -1579,8 +1579,13 @@ func (p *Panel) serveSubscription(w http.ResponseWriter, r *http.Request, token 
 	p.mu.Lock()
 	sub := p.findSubscriptionByTokenLocked(token)
 	var nodes []proxyNode
+	subName := ""
 	if sub != nil {
 		nodes = p.collectSubscriptionNodesLocked(sub, now)
+		subName = strings.TrimSpace(sub.Name)
+		if subName == "" {
+			subName = subscriptionEffectiveGroup(sub)
+		}
 	}
 	p.mu.Unlock()
 	if sub == nil {
@@ -1611,6 +1616,9 @@ func (p *Panel) serveSubscription(w http.ResponseWriter, r *http.Request, token 
 	}
 	w.Header().Set("Content-Type", ctype)
 	w.Header().Set("Cache-Control", "no-store")
+	// FlClash takes the profile label from Content-Disposition; without it
+	// clients fall back to a generated numeric profile ID.
+	setSubscriptionFilename(w, subName)
 	_, _ = w.Write([]byte(body))
 }
 

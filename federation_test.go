@@ -562,6 +562,15 @@ func TestSubscriptionBindsExistingSameNameAndProtectsIt(t *testing.T) {
 	if rec.Code != http.StatusFound || !strings.Contains(rec.Header().Get("Location"), "/sub/s/"+respToken(t, m, subID)) {
 		t.Fatalf("sub qr redirect bad: %d loc=%q", rec.Code, rec.Header().Get("Location"))
 	}
+	for _, format := range []string{"clash", "json"} {
+		req = httptest.NewRequest(http.MethodGet, qrPath+"?format="+format, nil)
+		rec = httptest.NewRecorder()
+		m.subHandler().ServeHTTP(rec, req)
+		loc := rec.Header().Get("Location")
+		if rec.Code != http.StatusFound || !strings.Contains(loc, "/sub/s/"+respToken(t, m, subID)) || !strings.Contains(loc, "format="+format) {
+			t.Fatalf("sub qr %s redirect bad: %d loc=%q", format, rec.Code, loc)
+		}
+	}
 	m.nowFunc = func() time.Time { return base.Add(31 * time.Second) }
 	req = httptest.NewRequest(http.MethodGet, qrPath, nil)
 	rec = httptest.NewRecorder()

@@ -591,6 +591,7 @@ func (p *Panel) nodeViewLocked(n *Node, now int64) map[string]any {
 				return c.Name
 			}(), "alias": "", "alias_effective": n.Name,
 			"note": c.Note, "created_at": c.CreatedAt,
+			"pinned": c.Pinned, "sort_order": c.SortOrder,
 			"reset_period": c.ResetPeriod, "last_reset_at": c.LastResetAt,
 			"next_reset_at":     nextResetAt(c, now),
 			"subscription_name": subName,
@@ -652,6 +653,7 @@ func (p *Panel) nodeViewLocked(n *Node, now int64) map[string]any {
 		},
 		"pending_command": n.InflightCommandID,
 		"last_error":      n.LastError,
+		"sort_order":      n.SortOrder,
 		"join_token":      joinToken, "join_expires_at": n.JoinExpiresAt,
 		"has_bootstrap": n.Bootstrap != nil && len(n.Bootstrap.Inbounds) > 0,
 	}
@@ -666,28 +668,170 @@ func inboundByKeyIn(list []*InboundDef, key string) *InboundDef {
 	return nil
 }
 
+func (p *Panel) lineSortOrderLocalLocked() int64 {
+	if p.State.Settings.LineSortOrder > 0 {
+		return p.State.Settings.LineSortOrder
+	}
+	return 1
+}
+
+func (p *Panel) maxLineSortOrderLocked() int64 {
+	max := p.lineSortOrderLocalLocked()
+	if p.State.Federation != nil {
+		for _, n := range p.State.Federation.Nodes {
+			if n != nil && n.SortOrder > max {
+				max = n.SortOrder
+			}
+		}
+	}
+	return max
+}
+
+func (p *Panel) handleNodesReorder(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	var req reorderIDsReq
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	p.mu.Lock()
+	f := p.State.Federation
+	if f == nil {
+		p.mu.Unlock()
+		writeErr(w, http.StatusBadRequest, "当前没有可排序的线路")
+		return
+	}
+	nodeByID := map[string]*Node{}
+	nodeCount := 0
+	for _, n := range f.Nodes {
+		if n != nil {
+			nodeByID[n.ID] = n
+			nodeCount++
+		}
+	}
+	if len(req.IDs) != nodeCount+1 {
+		p.mu.Unlock()
+		writeErr(w, http.StatusBadRequest, "排序列表与当前线路不一致，请刷新后重试")
+		return
+	}
+	seen := map[string]bool{}
+	for _, id := range req.IDs {
+		if seen[id] || (id != LocalLineID && nodeByID[id] == nil) {
+			p.mu.Unlock()
+			writeErr(w, http.StatusBadRequest, "排序列表与当前线路不一致，请刷新后重试")
+			return
+		}
+		seen[id] = true
+	}
+	if !seen[LocalLineID] {
+		p.mu.Unlock()
+		writeErr(w, http.StatusBadRequest, "排序列表与当前线路不一致，请刷新后重试")
+		return
+	}
+	prevLocal := p.State.Settings.LineSortOrder
+	prevNodes := make(map[string]int64, len(nodeByID))
+	for id, n := range nodeByID {
+		prevNodes[id] = n.SortOrder
+	}
+	for i, id := range req.IDs {
+		if id == LocalLineID {
+			p.State.Settings.LineSortOrder = int64(i + 1)
+		} else {
+			nodeByID[id].SortOrder = int64(i + 1)
+		}
+	}
+	if err := p.saveLocked(); err != nil {
+		p.State.Settings.LineSortOrder = prevLocal
+		for id, order := range prevNodes {
+			if n := nodeByID[id]; n != nil {
+				n.SortOrder = order
+			}
+		}
+		p.mu.Unlock()
+		writeErr(w, http.StatusInternalServerError, "保存线路排序失败")
+		return
+	}
+	p.mu.Unlock()
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (p *Panel) handleNodeClientsReorder(w http.ResponseWriter, r *http.Request, nodeID string) {
+	if r.Method != http.MethodPost {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if !p.checkNodeOnlineForCommand(w, nodeID) {
+		return
+	}
+	var req reorderClientsReq
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 65536)).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	p.mu.Lock()
+	n := p.findNodeLocked(nodeID)
+	if n == nil {
+		p.mu.Unlock()
+		writeErr(w, http.StatusNotFound, "节点不存在")
+		return
+	}
+	err := validateClientOrderRequest(n.Clients, req)
+	p.mu.Unlock()
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	res, timedOut, err := p.runNodeCommand(nodeID, cmdReorderClients, req, 8*time.Second)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if timedOut {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "pending": true})
+		return
+	}
+	if !res.OK {
+		writeErr(w, http.StatusBadRequest, "从端排序失败: "+res.Error)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
 func (p *Panel) handleNodes(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		now := p.now().Unix()
 		p.mu.Lock()
-		nodes := make([]map[string]any, 0)
+		var sortedNodes []*Node
 		if p.State.Federation != nil {
 			for _, n := range p.State.Federation.Nodes {
 				if n != nil {
-					nodes = append(nodes, p.nodeViewLocked(n, now))
+					sortedNodes = append(sortedNodes, n)
 				}
 			}
+		}
+		sort.SliceStable(sortedNodes, func(i, j int) bool { return sortedNodes[i].SortOrder < sortedNodes[j].SortOrder })
+		nodes := make([]map[string]any, 0, len(sortedNodes))
+		for _, n := range sortedNodes {
+			nodes = append(nodes, p.nodeViewLocked(n, now))
 		}
 		localName := p.effectiveLineNameLocked()
 		localHost := nodeHostForSettings(p.State.Settings)
 		localClients := len(p.State.Clients)
 		localInbounds := len(p.State.Inbounds)
+		localSortOrder := p.State.Settings.LineSortOrder
+		if localSortOrder <= 0 {
+			localSortOrder = 1
+		}
 		p.mu.Unlock()
 		writeJSON(w, http.StatusOK, map[string]any{
 			"local": map[string]any{
 				"id": LocalLineID, "name": localName, "node_host": localHost,
 				"client_count": localClients, "inbound_count": localInbounds,
+				"sort_order": localSortOrder,
 			},
 			"nodes":       nodes,
 			"server_time": now,
@@ -781,6 +925,9 @@ func (p *Panel) handleNodeCreate(w http.ResponseWriter, r *http.Request) {
 	now := p.now().Unix()
 	p.mu.Lock()
 	f := ensureFederation(p.State)
+	if p.State.Settings.LineSortOrder <= 0 {
+		p.State.Settings.LineSortOrder = 1
+	}
 	if p.findNodeByNameLocked(name) != nil {
 		p.mu.Unlock()
 		writeErr(w, http.StatusBadRequest, "线路名称已存在")
@@ -793,6 +940,7 @@ func (p *Panel) handleNodeCreate(w http.ResponseWriter, r *http.Request) {
 		JoinToken:     newJoinToken(),
 		JoinExpiresAt: now + int64(joinTokenTTL.Seconds()),
 		Bootstrap:     bootstrap,
+		SortOrder:     p.maxLineSortOrderLocked() + 1,
 	}
 	f.Nodes = append(f.Nodes, n)
 	if err := p.saveLocked(); err != nil {
@@ -823,6 +971,9 @@ func (p *Panel) handleNodeItem(w http.ResponseWriter, r *http.Request) {
 		return
 	case "logs":
 		p.handleNodeLogs(w, r, id)
+		return
+	case "clients/reorder":
+		p.handleNodeClientsReorder(w, r, id)
 		return
 	}
 	if r.Method != http.MethodPost {
@@ -1112,6 +1263,7 @@ func (p *Panel) handleLocalLineUpdate(w http.ResponseWriter, r *http.Request) {
 		"node_host":           p.State.Settings.NodeHost,
 		"node_host_effective": nodeHostForSettings(p.State.Settings),
 		"client_count":        len(p.State.Clients), "inbound_count": len(p.State.Inbounds),
+		"sort_order": p.lineSortOrderLocalLocked(),
 	}
 	p.mu.Unlock()
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "local": local, "server_time": now})

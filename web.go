@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net"
@@ -208,8 +209,10 @@ func (p *Panel) webHandler() http.Handler {
 	h("/api/snapshots", p.auth(p.handleSnapshots))
 	h("/api/snapshots/", p.auth(p.handleSnapshotItem))
 	h("/api/nodes", p.auth(p.handleNodes))
+	h("/api/nodes/reorder", p.auth(p.handleNodesReorder))
 	h("/api/nodes/", p.auth(p.handleNodeItem))
 	h("/api/subscriptions", p.auth(p.handleSubscriptions))
+	h("/api/subscriptions/reorder", p.auth(p.handleSubscriptionsReorder))
 	h("/api/subscriptions/", p.auth(p.handleSubscriptionItem))
 	h("/qrcode.js", p.handleQRCodeJS)
 	panel := p.originCheck(p.basePathMiddleware(mux))
@@ -448,6 +451,7 @@ func (p *Panel) handleOverview(w http.ResponseWriter, r *http.Request) {
 					"group_name": c.GroupName, "group_effective": groupEffective,
 					"alias_effective": nodeLineName, "subscription_name": subName,
 					"reset_period": c.ResetPeriod, "last_reset_at": c.LastResetAt,
+					"pinned": c.Pinned, "sort_order": c.SortOrder,
 					"line_id": n.ID, "line_name": nodeLineName,
 				})
 			}
@@ -614,6 +618,37 @@ func (p *Panel) handleClientsCreate(w http.ResponseWriter, r *http.Request) {
 type reorderClientsReq struct {
 	IDs    []string        `json:"ids"`
 	Pinned map[string]bool `json:"pinned,omitempty"`
+}
+
+type reorderIDsReq struct {
+	IDs []string `json:"ids"`
+}
+
+// validateClientOrderRequest checks that ids covers the full client list with
+// no duplicates and that every pin override references an existing client.
+func validateClientOrderRequest(clients []*Client, req reorderClientsReq) error {
+	if len(req.IDs) != len(clients) {
+		return errors.New("排序列表与当前客户端不一致，请刷新后重试")
+	}
+	byID := make(map[string]*Client, len(clients))
+	for _, c := range clients {
+		if c != nil {
+			byID[c.ID] = c
+		}
+	}
+	seen := make(map[string]bool, len(req.IDs))
+	for _, id := range req.IDs {
+		if seen[id] || byID[id] == nil {
+			return errors.New("排序列表与当前客户端不一致，请刷新后重试")
+		}
+		seen[id] = true
+	}
+	for id := range req.Pinned {
+		if byID[id] == nil {
+			return errors.New("客户端不存在")
+		}
+	}
+	return nil
 }
 
 // handleClientsReorder persists manual ordering and optional pin changes.

@@ -36,7 +36,10 @@ type Settings struct {
 	DefaultGroupName string `json:"default_group_name,omitempty"`
 	// LineName is the display name of the local line when this panel acts as
 	// the master (e.g. "oc"). Empty means "本机".
-	LineName   string `json:"line_name,omitempty"`
+	LineName string `json:"line_name,omitempty"`
+	// LineSortOrder is the display order of the local line among all lines
+	// (local + remote nodes). Remote nodes carry their own SortOrder.
+	LineSortOrder int64 `json:"line_sort_order,omitempty"`
 	XrayBin    string `json:"xray_bin"`
 	XrayConfig string `json:"xray_config"`
 	APIPort    int    `json:"api_port"`

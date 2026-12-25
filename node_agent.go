@@ -467,6 +467,8 @@ func (p *Panel) applyNodeCommandData(cmd *NodeCommand) (json.RawMessage, error) 
 		return nil, p.nodeSetInbounds(cmd.Payload)
 	case cmdGetLogs:
 		return p.nodeGetLogs(cmd.Payload)
+	case cmdReorderClients:
+		return nil, p.nodeReorderClients(cmd.Payload)
 	default:
 		return nil, fmt.Errorf("未知命令类型: %s", cmd.Type)
 	}
@@ -757,6 +759,51 @@ func (p *Panel) nodeCreateClient(raw json.RawMessage) error {
 		_ = p.saveLocked()
 		p.mu.Unlock()
 		return fmt.Errorf("生成 Xray 配置失败: %w", err)
+	}
+	return nil
+}
+
+func (p *Panel) nodeReorderClients(raw json.RawMessage) error {
+	var req reorderClientsReq
+	if err := json.Unmarshal(raw, &req); err != nil {
+		return fmt.Errorf("命令参数无效: %w", err)
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if err := validateClientOrderRequest(p.State.Clients, req); err != nil {
+		return err
+	}
+	byID := make(map[string]*Client, len(p.State.Clients))
+	type snapshot struct {
+		order  int64
+		pinned bool
+	}
+	prev := make(map[string]snapshot, len(p.State.Clients))
+	for _, c := range p.State.Clients {
+		if c == nil {
+			continue
+		}
+		byID[c.ID] = c
+		prev[c.ID] = snapshot{order: c.SortOrder, pinned: c.Pinned}
+	}
+	for id, val := range req.Pinned {
+		if c := byID[id]; c != nil {
+			c.Pinned = val
+		}
+	}
+	for i, id := range req.IDs {
+		if c := byID[id]; c != nil {
+			c.SortOrder = int64(i + 1)
+		}
+	}
+	if err := p.saveLocked(); err != nil {
+		for id, s := range prev {
+			if c := byID[id]; c != nil {
+				c.SortOrder = s.order
+				c.Pinned = s.pinned
+			}
+		}
+		return fmt.Errorf("保存排序失败: %w", err)
 	}
 	return nil
 }

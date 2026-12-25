@@ -44,6 +44,7 @@ const (
 	cmdSetGlobalConfig       = "set_global_config"
 	cmdSetInbounds           = "set_inbounds"
 	cmdGetLogs               = "get_logs"
+	cmdReorderClients        = "reorder_clients"
 )
 
 // NodeConfig is persisted on a slave node after joining a master.
@@ -103,6 +104,9 @@ type Node struct {
 
 	InflightCommandID string `json:"inflight_command_id,omitempty"`
 	InflightSince     int64  `json:"inflight_since,omitempty"`
+
+	// SortOrder controls the line's display order on the master panel.
+	SortOrder int64 `json:"sort_order,omitempty"`
 
 	Notify chan struct{} `json:"-"`
 }
@@ -211,6 +215,7 @@ type Subscription struct {
 	Note      string              `json:"note,omitempty"`
 	CreatedAt int64               `json:"created_at,omitempty"`
 	UpdatedAt int64               `json:"updated_at,omitempty"`
+	SortOrder int64               `json:"sort_order,omitempty"`
 	Lines     []*SubscriptionLine `json:"lines,omitempty"`
 }
 
@@ -270,6 +275,28 @@ func normalizeFederation(st *State) {
 			n.InflightSince = 0
 		}
 	}
+	// Migrate legacy line ordering: local line first, then nodes in existing
+	// slice order. Existing explicit sort orders are preserved.
+	var maxLineOrder int64
+	if st.Settings.LineSortOrder > maxLineOrder {
+		maxLineOrder = st.Settings.LineSortOrder
+	}
+	for _, n := range f.Nodes {
+		if n != nil && n.SortOrder > maxLineOrder {
+			maxLineOrder = n.SortOrder
+		}
+	}
+	nextLineOrder := maxLineOrder + 1
+	if st.Settings.LineSortOrder <= 0 {
+		st.Settings.LineSortOrder = nextLineOrder
+		nextLineOrder++
+	}
+	for _, n := range f.Nodes {
+		if n != nil && n.SortOrder <= 0 {
+			n.SortOrder = nextLineOrder
+			nextLineOrder++
+		}
+	}
 	for _, cmd := range f.Commands {
 		if cmd == nil {
 			continue
@@ -295,6 +322,20 @@ func normalizeFederation(st *State) {
 			ln.LineID = strings.TrimSpace(ln.LineID)
 			ln.ClientID = strings.TrimSpace(ln.ClientID)
 			ln.ClientName = strings.TrimSpace(ln.ClientName)
+		}
+	}
+	// Migrate legacy subscription ordering, preserving their stored slice order.
+	var maxSubOrder int64
+	for _, sub := range f.Subscriptions {
+		if sub != nil && sub.SortOrder > maxSubOrder {
+			maxSubOrder = sub.SortOrder
+		}
+	}
+	nextSubOrder := maxSubOrder + 1
+	for _, sub := range f.Subscriptions {
+		if sub != nil && sub.SortOrder <= 0 {
+			sub.SortOrder = nextSubOrder
+			nextSubOrder++
 		}
 	}
 	// Migrate existing subscriptions: bound clients inherit the subscription's

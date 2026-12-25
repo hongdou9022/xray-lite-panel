@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -651,18 +652,40 @@ func (p *Panel) rollbackSubscription(subID string, now int64) {
 	}
 }
 
+func (p *Panel) nextSubscriptionOrderLocked() int64 {
+	var max int64
+	if p.State.Federation != nil {
+		for _, sub := range p.State.Federation.Subscriptions {
+			if sub != nil && sub.SortOrder > max {
+				max = sub.SortOrder
+			}
+		}
+	}
+	return max + 1
+}
+
 func (p *Panel) handleSubscriptions(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		now := p.now().Unix()
 		p.mu.Lock()
-		views := make([]map[string]any, 0)
+		var subs []*Subscription
 		if p.State.Federation != nil {
 			for _, sub := range p.State.Federation.Subscriptions {
 				if sub != nil {
-					views = append(views, p.subscriptionViewLocked(sub, now))
+					subs = append(subs, sub)
 				}
 			}
+		}
+		sort.SliceStable(subs, func(i, j int) bool {
+			if subs[i].SortOrder != subs[j].SortOrder {
+				return subs[i].SortOrder < subs[j].SortOrder
+			}
+			return subs[i].CreatedAt < subs[j].CreatedAt
+		})
+		views := make([]map[string]any, 0, len(subs))
+		for _, sub := range subs {
+			views = append(views, p.subscriptionViewLocked(sub, now))
 		}
 		p.mu.Unlock()
 		writeJSON(w, http.StatusOK, map[string]any{"subscriptions": views, "server_time": now})
@@ -671,6 +694,66 @@ func (p *Panel) handleSubscriptions(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
 	}
+}
+
+func (p *Panel) handleSubscriptionsReorder(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	var req reorderIDsReq
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	p.mu.Lock()
+	f := p.State.Federation
+	if f == nil {
+		p.mu.Unlock()
+		writeErr(w, http.StatusBadRequest, "当前没有可排序的订阅")
+		return
+	}
+	subsByID := map[string]*Subscription{}
+	subCount := 0
+	for _, sub := range f.Subscriptions {
+		if sub != nil {
+			subsByID[sub.ID] = sub
+			subCount++
+		}
+	}
+	if len(req.IDs) != subCount {
+		p.mu.Unlock()
+		writeErr(w, http.StatusBadRequest, "排序列表与当前订阅不一致，请刷新后重试")
+		return
+	}
+	seen := map[string]bool{}
+	for _, id := range req.IDs {
+		if seen[id] || subsByID[id] == nil {
+			p.mu.Unlock()
+			writeErr(w, http.StatusBadRequest, "排序列表与当前订阅不一致，请刷新后重试")
+			return
+		}
+		seen[id] = true
+	}
+	prev := make(map[string]int64, len(subsByID))
+	for id, sub := range subsByID {
+		prev[id] = sub.SortOrder
+	}
+	for i, id := range req.IDs {
+		subsByID[id].SortOrder = int64(i + 1)
+	}
+	if err := p.saveLocked(); err != nil {
+		for id, order := range prev {
+			if sub := subsByID[id]; sub != nil {
+				sub.SortOrder = order
+			}
+		}
+		p.mu.Unlock()
+		writeErr(w, http.StatusInternalServerError, "保存订阅排序失败")
+		return
+	}
+	p.mu.Unlock()
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 func (p *Panel) handleSubscriptionCreate(w http.ResponseWriter, r *http.Request) {
@@ -732,6 +815,7 @@ func (p *Panel) handleSubscriptionCreate(w http.ResponseWriter, r *http.Request)
 	sub := &Subscription{
 		ID: "sub-" + randomHex(6), Name: name, Token: newSubToken(),
 		GroupName: group, Note: note, CreatedAt: now, UpdatedAt: now,
+		SortOrder: p.nextSubscriptionOrderLocked(),
 	}
 	f.Subscriptions = append(f.Subscriptions, sub)
 	if err := p.saveLocked(); err != nil {
@@ -1366,6 +1450,7 @@ func (p *Panel) subscriptionViewLocked(sub *Subscription, now int64) map[string]
 		"id": sub.ID, "name": sub.Name, "token": sub.Token,
 		"group_name": sub.GroupName, "group_effective": subscriptionEffectiveGroup(sub),
 		"note": sub.Note, "created_at": sub.CreatedAt, "updated_at": sub.UpdatedAt,
+		"sort_order": sub.SortOrder,
 		"lines": lines, "active_count": active,
 		"sub_url": base, "sub_url_clash": appendQuery(base, "format=clash"),
 		"sub_url_json": appendQuery(base, "format=json"),

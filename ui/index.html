@@ -302,10 +302,14 @@
   }
   .client-card.featured { border-color: rgba(124, 92, 255, .45); box-shadow: 0 12px 34px rgba(0, 0, 0, .28), 0 0 0 1px rgba(124, 92, 255, .12) inset; }
   .client-card.pinned { border-color: rgba(251, 191, 36, .32); }
-  .client-card.dragging { opacity: .35; transform: scale(.985); }
-  .client-card.drop-before, .client-card.drop-after { outline: 1px solid rgba(124, 92, 255, .7); outline-offset: 2px; }
-  .client-card.drop-before::after, .client-card.drop-after::after { content: ""; position: absolute; left: 0; top: 16px; bottom: 16px; width: 3px; border-radius: 0 3px 3px 0; background: #7c5cff; box-shadow: 0 0 12px rgba(124, 92, 255, .8); }
-  .client-card.drop-after::after { left: auto; right: 0; border-radius: 3px 0 0 3px; }
+  .client-card.dragging, .node-card.dragging, .sub-card.dragging { opacity: .35; transform: scale(.985); }
+  .client-card.drop-before, .client-card.drop-after,
+  .node-card.drop-before, .node-card.drop-after,
+  .sub-card.drop-before, .sub-card.drop-after { outline: 1px solid rgba(124, 92, 255, .7); outline-offset: 2px; }
+  .client-card.drop-before::after, .client-card.drop-after::after,
+  .node-card.drop-before::after, .node-card.drop-after::after,
+  .sub-card.drop-before::after, .sub-card.drop-after::after { content: ""; position: absolute; left: 0; top: 16px; bottom: 16px; width: 3px; border-radius: 0 3px 3px 0; background: #7c5cff; box-shadow: 0 0 12px rgba(124, 92, 255, .8); z-index: 2; }
+  .client-card.drop-after::after, .node-card.drop-after::after, .sub-card.drop-after::after { left: auto; right: 0; border-radius: 3px 0 0 3px; }
   .cc-top { display: flex; align-items: center; gap: 11px; margin-bottom: 13px; }
   .cc-top .avatar { width: 42px; height: 42px; border-radius: 13px; font-size: 16px; }
   .cc-name { font-size: 15.5px; font-weight: 750; display: flex; align-items: center; gap: 7px; word-break: break-all; }
@@ -315,6 +319,9 @@
   .drag-handle { width: 24px; height: 24px; border-radius: 7px; border: 1px solid transparent; background: transparent; color: #5b6a92; display: inline-flex; align-items: center; justify-content: center; padding: 0; cursor: grab; touch-action: none; flex-shrink: 0; }
   .drag-handle:hover { color: #dbe4ff; background: rgba(124, 142, 255, .1); border-color: var(--border-soft); }
   .drag-handle:active { cursor: grabbing; }
+  .drag-handle:disabled { opacity: .32; cursor: not-allowed; }
+  .drag-handle:disabled:hover { color: #5b6a92; background: transparent; border-color: transparent; }
+  .mini-act:disabled { opacity: .38; cursor: not-allowed; }
   body.dragging-card { user-select: none; -webkit-user-select: none; }
   .drag-handle svg { width: 14px; height: 14px; }
   .pin-mini { color: #fcd68a; margin-right: 4px; display: inline-flex; vertical-align: -2px; }
@@ -1460,6 +1467,8 @@
 
 <!-- ===== 客户端排序菜单 ===== -->
 <div id="clientMenu" class="ctx-menu" role="menu" hidden></div>
+<!-- ===== 线路 / 订阅排序菜单 ===== -->
+<div id="sortMenu" class="ctx-menu" role="menu" hidden></div>
 
 <!-- ===== 二维码弹窗 ===== -->
 <div id="qrModal" class="modal" hidden>
@@ -1706,7 +1715,10 @@
   let clientFilter = 'all';
   let clientLineTab = 'all';
   let clientMenuId = null;
+  let clientMenuLineId = null;
   let dragId = null;
+  let dragLineId = null;
+  let dragCardEl = null;
   let dragPointerId = null;
   let dragHandleEl = null;
   let dragStartX = 0;
@@ -1717,6 +1729,8 @@
   let dragScrollRaf = 0;
   let dropTargetId = null;
   let dropAfter = false;
+  let sortMenu = null;
+  let simpleDrag = null;
   let drawerMode = null;
   let drawerClientId = null;
   let drawerInitial = null;
@@ -2229,25 +2243,43 @@
   }
 
   // ================= 客户端配置 =================
+  function sortLinesByOrder(lines) {
+    return lines.map((line, i) => ({ line, i })).sort((a, b) => {
+      const ao = Number(a.line && a.line.sort_order) || 0;
+      const bo = Number(b.line && b.line.sort_order) || 0;
+      if (ao && bo && ao !== bo) return ao - bo;
+      if (ao && !bo) return -1;
+      if (!ao && bo) return 1;
+      return a.i - b.i;
+    }).map(x => x.line);
+  }
+
   function clientLineList() {
     const out = [];
     if (!state) return out;
     const s = state.settings || {};
+    const localSort = (nodesData && nodesData.local && nodesData.local.sort_order) || 1;
     out.push({
       id: 'local', type: 'local', name: lineNameLocal(),
       host: s.node_host_effective || s.public_host || '',
-      online: true, conflict: false, status: 'online',
+      online: true, conflict: false, status: 'online', sort_order: localSort,
       clients: state.clients || [], inbounds: state.inbounds || [], node: null
     });
     ((nodesData && nodesData.nodes) || []).forEach(n => {
       out.push({
         id: n.id, type: 'node', name: n.name,
         host: n.node_host_effective || n.node_host || '',
-        online: !!n.online, conflict: !!n.conflict, status: n.status,
+        online: !!n.online, conflict: !!n.conflict, status: n.status, sort_order: n.sort_order || 0,
         clients: n.clients || [], inbounds: n.inbounds || [], node: n
       });
     });
-    return out;
+    return sortLinesByOrder(out);
+  }
+
+  function clientListByLine(lineId) {
+    if (lineId === 'local') return (state && state.clients) || [];
+    const line = clientLineList().find(l => l.id === lineId);
+    return line ? (line.clients || []) : [];
   }
 
   function renderClientCard(entry, idx, now) {
@@ -2278,14 +2310,15 @@
     const groupControl = bound
       ? '<span title="分组名继承自订阅，在订阅管理中修改">' + esc(group) + ' <span class="dim" style="font-weight:400">继承订阅</span></span>'
       : esc(group) + ' <button class="link-btn" data-act="group" data-id="' + esc(c.id) + '">修改</button>';
-    const dragHandle = remote ? '' :
-      '<button class="drag-handle" type="button" data-act="drag" data-id="' + esc(c.id) + '" title="按住拖动排序" aria-label="拖动排序">' + ICON_GRIP + '</button>';
-    return '<article class="client-card' + (!remote && c.pinned ? ' pinned' : '') + '" data-id="' + esc(c.id) + '" data-node-id="' + esc(remote ? line.id : '') + '" data-line-type="' + (remote ? 'node' : 'local') + '">' +
+    const sortDisabled = remote && (!line.online || line.conflict);
+    const dragHandle = '<button class="drag-handle" type="button" data-act="drag" data-id="' + esc(c.id) + '"' +
+      (sortDisabled ? ' disabled title="线路离线或状态冲突，暂不能排序"' : ' title="按住拖动排序"') + ' aria-label="拖动排序">' + ICON_GRIP + '</button>';
+    return '<article class="client-card' + (c.pinned ? ' pinned' : '') + '" data-id="' + esc(c.id) + '" data-line-id="' + esc(line.id) + '" data-node-id="' + esc(remote ? line.id : '') + '" data-line-type="' + (remote ? 'node' : 'local') + '">' +
       '<div class="cc-top"><div class="avatar ' + avatarClass(idx) + '">' + esc(initialOf(c.name)) + '</div>' +
       '<div style="min-width:0;flex:1"><div class="cc-name">' + esc(c.name) + '</div><div class="cc-alias">线路别名 · ' + esc(line.name) + '</div></div>' +
       '<div class="cc-side"><span class="status ' + st.cls + ' cc-status"><span class="dot"></span>' + st.text + '</span>' + dragHandle + '</div></div>' +
       '<div class="cc-tags">' +
-      (!remote && c.pinned ? '<span class="tag pin">' + ICON_PIN + '置顶</span>' : '') +
+      (c.pinned ? '<span class="tag pin">' + ICON_PIN + '置顶</span>' : '') +
       '<span class="tag violet">' + esc(c.inbound_name || c.inbound) + '</span>' +
       ((inb.public_port || inb.port) ? '<span class="tag" title="Xray 内部监听 ' + esc((inb.listen || '0.0.0.0') + ':' + (inb.port || '')) + '">端口 ' + (inb.public_port || inb.port) + '</span>' : '') +
       '<span class="tag ' + groupTagCls + '">分组 ' + esc(group) + '</span>' +
@@ -2297,7 +2330,7 @@
       '<div style="padding-top:11px">' + progress + '</div>' +
       '<div class="cc-foot"><button class="switch ' + (c.enable ? '' : 'off') + '" data-act="toggle" data-id="' + esc(c.id) + '" title="' + (c.enable ? '停用' : '启用') + '"></button>' +
       '<span class="label">' + (c.enable ? '已启用' : '已停用') + '</span>' +
-      (remote ? '' : '<button class="mini-act" type="button" data-act="menu" data-id="' + esc(c.id) + '">' + ICON_SORT + '排序</button>') +
+      '<button class="mini-act" type="button" data-act="menu" data-id="' + esc(c.id) + '"' + (sortDisabled ? ' disabled title="线路离线或状态冲突，暂不能排序"' : '') + '>' + ICON_SORT + '排序</button>' +
       '<button class="mini-act primary" data-act="edit" data-id="' + esc(c.id) + '">' + ICON_EDIT + '编辑配置</button></div>' +
       '</article>';
   }
@@ -2391,10 +2424,11 @@
     const m = $('clientMenu');
     if (m) m.hidden = true;
     clientMenuId = null;
+    clientMenuLineId = null;
   }
 
-  function openClientMenu(btn, c) {
-    const list = (state && state.clients) || [];
+  function openClientMenu(btn, c, lineId) {
+    const list = clientListByLine(lineId);
     const idx = list.findIndex(x => x.id === c.id);
     if (idx < 0) return;
     const pinned = !!c.pinned;
@@ -2407,6 +2441,7 @@
       '<button type="button" data-order-act="first"' + (isFirst ? ' disabled' : '') + '>' + ICON_TO_FIRST + '移到最前</button>' +
       '<button type="button" data-order-act="last"' + (isLast ? ' disabled' : '') + '>' + ICON_TO_LAST + '移到最后</button>';
     clientMenuId = c.id;
+    clientMenuLineId = lineId;
     const m = $('clientMenu');
     m.hidden = false;
     const r = btn.getBoundingClientRect();
@@ -2420,8 +2455,8 @@
     m.style.top = top + 'px';
   }
 
-  function clientOrderPlan(act, id) {
-    const list = (state && state.clients) || [];
+  function clientOrderPlan(act, lineId, id) {
+    const list = clientListByLine(lineId);
     const c = list.find(x => x.id === id);
     if (!c) return null;
     const pinned = !!c.pinned;
@@ -2452,27 +2487,265 @@
     return null;
   }
 
-  async function applyClientOrder(plan) {
+  async function applyClientOrder(lineId, plan) {
     if (!plan || !state) return;
-    const byId = new Map(state.clients.map(c => [c.id, c]));
+    const remote = lineId !== 'local';
+    const list = clientListByLine(lineId);
+    const byId = new Map(list.map(c => [c.id, c]));
     const nextList = plan.ids.map(id => byId.get(id)).filter(Boolean);
-    if (nextList.length !== state.clients.length) return;
+    if (nextList.length !== list.length) return;
     nextList.forEach(c => {
       if (plan.pinned && Object.prototype.hasOwnProperty.call(plan.pinned, c.id)) c.pinned = !!plan.pinned[c.id];
     });
-    state.clients = nextList;
+    if (!remote) {
+      state.clients = nextList;
+    } else {
+      const line = clientLineList().find(l => l.id === lineId);
+      if (!line || !line.node) return;
+      line.node.clients = nextList;
+      if (Array.isArray(state.nodes)) {
+        const sn = state.nodes.find(n => n.id === lineId);
+        if (sn) sn.clients = nextList;
+      }
+    }
     renderClients();
     try {
-      await api('/api/clients/reorder', {
+      const url = remote
+        ? '/api/nodes/' + encodeURIComponent(lineId) + '/clients/reorder'
+        : '/api/clients/reorder';
+      await api(url, {
         method: 'POST',
         body: JSON.stringify({ ids: plan.ids, pinned: plan.pinned || {} })
       });
       if (plan.msg) toast(plan.msg);
+      if (remote) await loadNodes(false);
     } catch (e) {
       if (e.status === 401) { showLogin(); return; }
       toast(e.message || '保存排序失败', true);
-      await refresh();
+      if (remote) await loadNodes(false);
+      else await refresh();
     }
+  }
+
+  // ===== 线路 / 订阅排序 =====
+  function orderedLineCards() {
+    const out = [{ id: 'local', local: true, sort_order: (nodesData && nodesData.local && nodesData.local.sort_order) || 1 }];
+    ((nodesData && nodesData.nodes) || []).forEach(n => out.push(n));
+    return sortLinesByOrder(out);
+  }
+
+  function orderedSubsList() {
+    return (subsData && subsData.subscriptions) || [];
+  }
+
+  function closeSortMenu() {
+    const m = $('sortMenu');
+    if (m) m.hidden = true;
+    sortMenu = null;
+  }
+
+  function positionMenu(m, btn) {
+    const r = btn.getBoundingClientRect();
+    const mw = m.offsetWidth, mh = m.offsetHeight;
+    let left = r.right - mw;
+    if (left < 10) left = 10;
+    if (left + mw > window.innerWidth - 10) left = window.innerWidth - mw - 10;
+    let top = r.bottom + 6;
+    if (top + mh > window.innerHeight - 10) top = Math.max(10, r.top - mh - 6);
+    m.style.left = left + 'px';
+    m.style.top = top + 'px';
+  }
+
+  function openSortMenu(btn, kind, id) {
+    const list = kind === 'nodes' ? orderedLineCards() : orderedSubsList();
+    const idx = list.findIndex(x => x.id === id);
+    if (idx < 0) return;
+    const m = $('sortMenu');
+    m.innerHTML =
+      '<button type="button" data-sort-act="up"' + (idx === 0 ? ' disabled' : '') + '>上移一位</button>' +
+      '<button type="button" data-sort-act="down"' + (idx === list.length - 1 ? ' disabled' : '') + '>下移一位</button>' +
+      '<div class="sep"></div>' +
+      '<button type="button" data-sort-act="first"' + (idx === 0 ? ' disabled' : '') + '>' + ICON_TO_FIRST + '移到最前</button>' +
+      '<button type="button" data-sort-act="last"' + (idx === list.length - 1 ? ' disabled' : '') + '>' + ICON_TO_LAST + '移到最后</button>';
+    sortMenu = { kind: kind, id: id };
+    m.hidden = false;
+    positionMenu(m, btn);
+  }
+
+  function quickSortPlan(kind, id, act) {
+    const list = kind === 'nodes' ? orderedLineCards() : orderedSubsList();
+    const cur = list.findIndex(x => x.id === id);
+    if (cur < 0) return null;
+    let to = cur;
+    if (act === 'up') to = cur - 1;
+    else if (act === 'down') to = cur + 1;
+    else if (act === 'first') to = 0;
+    else if (act === 'last') to = list.length - 1;
+    if (to === cur || to < 0 || to >= list.length) return null;
+    const ids = list.map(x => x.id);
+    ids.splice(cur, 1);
+    ids.splice(to, 0, id);
+    const msg = { up: '已上移', down: '已下移', first: '已移到最前', last: '已移到最后' }[act] || '排序已保存';
+    return { ids: ids, msg: msg };
+  }
+
+  async function applyLineOrder(plan) {
+    if (!plan || !nodesData) return;
+    const currentIds = orderedLineCards().map(l => l.id);
+    const ids = plan.ids.filter(id => currentIds.includes(id));
+    if (ids.length !== currentIds.length) return;
+    if (nodesData.local) nodesData.local.sort_order = ids.indexOf('local') + 1;
+    (nodesData.nodes || []).forEach(n => {
+      const i = ids.indexOf(n.id);
+      if (i >= 0) n.sort_order = i + 1;
+    });
+    nodesData.nodes = (nodesData.nodes || []).slice().sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
+    if (currentView === 'nodes') renderNodes();
+    else if (currentView === 'clients') renderClients();
+    else if (currentView === 'subscriptions') renderSubscriptions();
+    try {
+      await api('/api/nodes/reorder', { method: 'POST', body: JSON.stringify({ ids: ids }) });
+      if (plan.msg) toast(plan.msg);
+    } catch (e) {
+      if (e.status === 401) { showLogin(); return; }
+      toast(e.message || '保存线路排序失败', true);
+      await loadNodes(false);
+    }
+  }
+
+  async function applySubOrder(plan) {
+    if (!plan || !subsData) return;
+    const list = orderedSubsList();
+    const byId = new Map(list.map(s => [s.id, s]));
+    const next = plan.ids.map(id => byId.get(id)).filter(Boolean);
+    if (next.length !== list.length) return;
+    next.forEach((s, i) => { s.sort_order = i + 1; });
+    subsData.subscriptions = next;
+    if (currentView === 'subscriptions') renderSubscriptions();
+    if (currentView === 'nodes') renderNodes();
+    try {
+      await api('/api/subscriptions/reorder', { method: 'POST', body: JSON.stringify({ ids: plan.ids }) });
+      if (plan.msg) toast(plan.msg);
+    } catch (e) {
+      if (e.status === 401) { showLogin(); return; }
+      toast(e.message || '保存订阅排序失败', true);
+      await loadSubscriptions(false);
+    }
+  }
+
+  function commitLineDrag(src, target, after) {
+    const list = orderedLineCards();
+    const ids = list.map(x => x.id);
+    const from = ids.indexOf(src);
+    if (from < 0) return;
+    ids.splice(from, 1);
+    let at = ids.indexOf(target);
+    if (at < 0) return;
+    if (after) at++;
+    ids.splice(at, 0, src);
+    applyLineOrder({ ids: ids, msg: '线路排序已保存' });
+  }
+
+  function commitSubDrag(src, target, after) {
+    const list = orderedSubsList();
+    const ids = list.map(x => x.id);
+    const from = ids.indexOf(src);
+    if (from < 0) return;
+    ids.splice(from, 1);
+    let at = ids.indexOf(target);
+    if (at < 0) return;
+    if (after) at++;
+    ids.splice(at, 0, src);
+    applySubOrder({ ids: ids, msg: '订阅排序已保存' });
+  }
+
+  function simpleDragSpec(kind) {
+    return kind === 'nodes'
+      ? { gridId: 'nodeGrid', cardSel: '.node-card', attr: 'nodeId' }
+      : { gridId: 'subGrid', cardSel: '.sub-card', attr: 'subId' };
+  }
+
+  function clearSimpleDropIndicator() {
+    ['nodeGrid', 'subGrid'].forEach(gid => {
+      const grid = $(gid);
+      if (grid) grid.querySelectorAll('.drop-before, .drop-after').forEach(el => el.classList.remove('drop-before', 'drop-after'));
+    });
+    if (simpleDrag) {
+      simpleDrag.targetId = null;
+      simpleDrag.after = false;
+    }
+  }
+
+  function cleanupSimpleDrag() {
+    if (!simpleDrag) return;
+    if (simpleDrag.cardEl) simpleDrag.cardEl.classList.remove('dragging');
+    if (simpleDrag.raf) cancelAnimationFrame(simpleDrag.raf);
+    ['nodeGrid', 'subGrid'].forEach(gid => {
+      const grid = $(gid);
+      if (grid) grid.querySelectorAll('.drop-before, .drop-after, .dragging').forEach(el => el.classList.remove('drop-before', 'drop-after', 'dragging'));
+    });
+    if (!dragId) document.body.classList.remove('dragging-card');
+    simpleDrag = null;
+  }
+
+  function updateSimpleDropTarget(x, y) {
+    if (!simpleDrag) return;
+    const spec = simpleDragSpec(simpleDrag.kind);
+    const grid = $(spec.gridId);
+    if (!grid) return;
+    const gr = grid.getBoundingClientRect();
+    if (x < gr.left || x > gr.right || y < gr.top || y > gr.bottom) {
+      if (simpleDrag.targetId) clearSimpleDropIndicator();
+      return;
+    }
+    const under = document.elementFromPoint(x, y);
+    const over = under && under.closest ? under.closest(spec.cardSel) : null;
+    if (!over || !grid.contains(over) || over.dataset[spec.attr] === simpleDrag.id) {
+      if (simpleDrag.targetId) clearSimpleDropIndicator();
+      return;
+    }
+    const r = over.getBoundingClientRect();
+    const cols = (getComputedStyle(grid).gridTemplateColumns || '').trim().split(/\s+/).filter(Boolean);
+    const after = cols.length <= 1 ? (y > r.top + r.height / 2) : (x > r.left + r.width / 2);
+    if (over.dataset[spec.attr] === simpleDrag.targetId && after === simpleDrag.after) return;
+    grid.querySelectorAll(spec.cardSel).forEach(el => {
+      el.classList.toggle('drop-before', el === over && !after);
+      el.classList.toggle('drop-after', el === over && after);
+    });
+    simpleDrag.targetId = over.dataset[spec.attr];
+    simpleDrag.after = after;
+  }
+
+  function simpleDragAutoScrollTick() {
+    if (!simpleDrag || !simpleDrag.active) { if (simpleDrag) simpleDrag.raf = 0; return; }
+    const edge = 70, maxStep = 18;
+    let dy = 0;
+    if (simpleDrag.lastY < edge) dy = -Math.max(4, Math.min(maxStep, Math.ceil((edge - simpleDrag.lastY) / edge * maxStep)));
+    else if (simpleDrag.lastY > window.innerHeight - edge) dy = Math.max(4, Math.min(maxStep, Math.ceil((simpleDrag.lastY - (window.innerHeight - edge)) / edge * maxStep)));
+    if (dy) {
+      const before = window.scrollY;
+      window.scrollBy(0, dy);
+      if (window.scrollY !== before) updateSimpleDropTarget(simpleDrag.lastX, simpleDrag.lastY);
+    }
+    simpleDrag.raf = requestAnimationFrame(simpleDragAutoScrollTick);
+  }
+
+  function startSimpleDrag(ev, kind) {
+    if (ev.button !== 0) return;
+    const h = ev.target.closest('.drag-handle');
+    if (!h || h.disabled) return;
+    const spec = simpleDragSpec(kind);
+    const card = h.closest(spec.cardSel);
+    if (!card) return;
+    const id = card.dataset[spec.attr];
+    if (!id) return;
+    ev.preventDefault();
+    simpleDrag = {
+      kind: kind, id: id, cardEl: card, pointerId: ev.pointerId,
+      startX: ev.clientX, startY: ev.clientY, lastX: ev.clientX, lastY: ev.clientY,
+      active: false, targetId: null, after: false, raf: 0
+    };
+    try { h.setPointerCapture(ev.pointerId); } catch (e) {}
   }
 
   function clearDropIndicator() {
@@ -2495,7 +2768,7 @@
   }
 
   function cleanupDrag() {
-    const el = document.querySelector('#clientGrid .client-card.dragging');
+    const el = dragCardEl || document.querySelector('#clientGrid .client-card.dragging');
     if (el) el.classList.remove('dragging');
     if (dragHandleEl && dragPointerId != null) {
       try { dragHandleEl.releasePointerCapture(dragPointerId); } catch (e) {}
@@ -2504,6 +2777,8 @@
     clearDropIndicator();
     document.body.classList.remove('dragging-card');
     dragId = null;
+    dragLineId = null;
+    dragCardEl = null;
     dragPointerId = null;
     dragHandleEl = null;
     dragActive = false;
@@ -2517,8 +2792,12 @@
       return;
     }
     const under = document.elementFromPoint(x, y);
-    const overCard = under && under.closest ? under.closest('.client-card[data-line-type="local"]') : null;
+    const overCard = under && under.closest ? under.closest('#clientGrid .client-card') : null;
     if (!overCard || overCard.dataset.id === dragId) return;
+    if (!dragLineId || overCard.dataset.lineId !== dragLineId) {
+      if (dropTargetId) clearDropIndicator();
+      return;
+    }
     const r = overCard.getBoundingClientRect();
     const after = x > r.left + r.width / 2;
     if (overCard.dataset.id === dropTargetId && after === dropAfter) return;
@@ -2539,9 +2818,9 @@
     dragScrollRaf = requestAnimationFrame(dragAutoScrollTick);
   }
 
-  function commitClientDrag(src, target, after) {
+  function commitClientDrag(src, target, after, lineId) {
     if (!state) return;
-    const list = state.clients || [];
+    const list = clientListByLine(lineId);
     const moved = list.find(x => x.id === src);
     const rest = list.filter(x => x.id !== src);
     let idx = rest.findIndex(x => x.id === target);
@@ -2564,7 +2843,7 @@
     const msg = newPinned !== !!moved.pinned
       ? (newPinned ? '已置顶并保存排序' : '已取消置顶并保存排序')
       : '排序已保存';
-    applyClientOrder({ ids: ids, pinned: pins, msg: msg });
+    applyClientOrder(lineId, { ids: ids, pinned: pins, msg: msg });
   }
 
   function openDrawer(mode, client, focusId, nodeId) {
@@ -2718,20 +2997,22 @@
     const out = [];
     const localClients = (state && state.clients) || [];
     const localInb = (state && state.inbounds) || [];
+    const localSort = (nodesData && nodesData.local && nodesData.local.sort_order) || 1;
     out.push({
       id: 'local', type: 'local', name: lineNameLocal(),
       host: (state && state.settings && state.settings.node_host_effective) || '',
-      online: true, conflict: false, clients: localClients, inbounds: localInb
+      online: true, conflict: false, sort_order: localSort,
+      clients: localClients, inbounds: localInb
     });
     ((nodesData && nodesData.nodes) || []).forEach(n => {
       out.push({
         id: n.id, type: 'node', name: n.name,
         host: n.node_host_effective || n.node_host || '',
-        online: !!n.online, conflict: !!n.conflict,
+        online: !!n.online, conflict: !!n.conflict, sort_order: n.sort_order || 0,
         status: n.status, clients: n.clients || [], inbounds: n.inbounds || []
       });
     });
-    return out;
+    return sortLinesByOrder(out);
   }
   function fmtAgo(ts, now) {
     if (!ts) return '从未上线';
@@ -2837,6 +3118,7 @@
         nodeActions.push('<button type="button" class="btn sm" data-node-act="regen-token" data-node-id="' + esc(n.id) + '">' + (joinExpired ? '生成加入令牌' : '重新生成令牌') + '</button>');
       }
     }
+    nodeActions.push('<button type="button" class="btn sm" data-node-act="sort" data-node-id="' + esc(lineId) + '">' + ICON_SORT + '排序</button>');
     nodeActions.push('<button type="button" class="btn sm" data-node-act="edit" data-node-id="' + esc(lineId) + '">修改</button>');
     const errorHtml = (!isLocal && n.last_error && !n.conflict) ? '<div class="form-err" style="margin-top:8px">' + esc(n.last_error) + '</div>' : '';
     const subText = isLocal
@@ -2857,7 +3139,7 @@
         '<div class="nc-icon ' + iconCls + '">' + ICON_SERVER + '</div>' +
         '<div style="min-width:0"><div class="nc-name">' + esc(n.name) + '</div>' +
         '<div class="nc-sub">' + subText + '</div></div>' +
-        '<div class="nc-side"><span class="tag ' + (isLocal ? 'violet' : '') + '">' + (isLocal ? '主控' : '从端') + '</span><span class="status ' + st.cls + ' cc-status"><span class="dot"></span>' + st.text + '</span></div>' +
+        '<div class="nc-side"><button class="drag-handle" type="button" data-node-act="drag" data-node-id="' + esc(lineId) + '" title="按住拖动排序" aria-label="拖动排序">' + ICON_GRIP + '</button><span class="tag ' + (isLocal ? 'violet' : '') + '">' + (isLocal ? '主控' : '从端') + '</span><span class="status ' + st.cls + ' cc-status"><span class="dot"></span>' + st.text + '</span></div>' +
       '</div>' +
       '<div class="cc-tags">' +
         (clients.length ? '<span class="tag">' + clients.length + ' 个客户端</span>' : '<span class="tag">暂无客户端</span>') +
@@ -2882,6 +3164,7 @@
   }
 
   function renderNodes() {
+    if (sortMenu) closeSortMenu();
     const grid = $('nodeGrid');
     const empty = $('nodesEmpty');
     if (!grid) return;
@@ -2904,9 +3187,11 @@
       id: 'local', local: true, name: lineNameLocal(),
       node_host: s.node_host || '', node_host_effective: s.node_host_effective || s.public_host || '',
       online: true, conflict: false, status: 'online',
+      sort_order: (nodesData && nodesData.local && nodesData.local.sort_order) || 1,
       clients: state.clients || [], inbounds: state.inbounds || [], xray: state.xray || {}
     };
-    grid.innerHTML = renderNodeCard(local, now) + nodes.map(n => renderNodeCard(n, now)).join('');
+    const ordered = sortLinesByOrder([local].concat(nodes));
+    grid.innerHTML = ordered.map(x => renderNodeCard(x, now)).join('');
     empty.hidden = nodes.length > 0;
   }
 
@@ -3011,6 +3296,7 @@
   }
 
   async function handleNodeAction(act, btn) {
+    if (act === 'drag') return;
     const owner = btn.closest('[data-node-id]');
     const id = btn.dataset.nodeId || (owner ? owner.dataset.nodeId : '') || '';
     let node = findNode(id);
@@ -3163,7 +3449,7 @@
         '<div class="nc-icon local">' + ICON_USERS + '</div>' +
         '<div style="min-width:0"><div class="nc-name">' + esc(sub.name) + '</div>' +
         '<div class="nc-sub">分组 ' + esc(sub.group_effective || sub.name) + ' · ' + lines.length + ' 条线路 · 正常 ' + (sub.active_count || 0) + '</div></div>' +
-        '<div class="nc-side"><span class="tag violet">订阅</span></div>' +
+        '<div class="nc-side"><button class="drag-handle" type="button" data-sub-act="drag" data-sub-id="' + esc(sub.id) + '" title="按住拖动排序" aria-label="拖动排序">' + ICON_GRIP + '</button><span class="tag violet">订阅</span></div>' +
       '</div>' +
       (sub.note ? '<div class="dim small" style="margin:-4px 0 8px">' + esc(sub.note) + '</div>' : '') +
       '<div class="sub-line-list">' + lineRows + '</div>' +
@@ -3174,6 +3460,7 @@
       '</div>' +
       '<div class="sub-links"><span>默认 Base64（v2rayN / v2rayNG），聚合订阅不写统一流量头；各线路客户端流量和到期独立管理，分组名统一继承此订阅分组。</span></div>' +
       '<div class="nc-actions">' +
+        '<button type="button" class="btn sm" data-sub-act="sort" data-sub-id="' + esc(sub.id) + '">' + ICON_SORT + '排序</button>' +
         '<button type="button" class="btn sm" data-sub-act="edit" data-sub-id="' + esc(sub.id) + '">编辑订阅</button>' +
         '<button type="button" class="btn sm" data-sub-act="qr" data-sub-id="' + esc(sub.id) + '">临时二维码</button>' +
         '<button type="button" class="btn sm" data-sub-act="rotate" data-sub-id="' + esc(sub.id) + '">重置订阅与 UUID</button>' +
@@ -3199,6 +3486,7 @@
   }
 
   function renderSubscriptions() {
+    if (sortMenu) closeSortMenu();
     const grid = $('subGrid');
     const empty = $('subsEmpty');
     if (!grid) return;
@@ -3389,6 +3677,7 @@
     }
   }
   async function handleSubAction(act, btn) {
+    if (act === 'drag') return;
     const owner = btn.closest('[data-sub-id]');
     const sid = btn.dataset.subId || (owner ? owner.dataset.subId : '') || '';
     const sub = ((subsData && subsData.subscriptions) || []).find(s => s.id === sid);
@@ -4102,6 +4391,7 @@
     else if (!$('nodeModal').hidden) closeNodeModal();
     else if (!$('joinModal').hidden) closeJoinModal();
     else if (!$('subModal').hidden) closeSubModal();
+    else if (sortMenu) closeSortMenu();
     else if (clientMenuId) closeClientMenu();
     else if (!$('drawerWrap').hidden) closeDrawer();
   });
@@ -4157,8 +4447,11 @@
   $('nodeBootstrapCheck').addEventListener('change', syncNodeBootstrapFields);
   $('nodeGrid').addEventListener('click', (ev) => {
     const b = ev.target.closest('[data-node-act]');
-    if (b) handleNodeAction(b.dataset.nodeAct, b);
+    if (!b) return;
+    if (b.dataset.nodeAct === 'sort') { openSortMenu(b, 'nodes', b.dataset.nodeId); return; }
+    handleNodeAction(b.dataset.nodeAct, b);
   });
+  $('nodeGrid').addEventListener('pointerdown', (ev) => startSimpleDrag(ev, 'nodes'));
   $('joinClose').addEventListener('click', closeJoinModal);
   $('joinMasterUrl').addEventListener('input', updateJoinEnvPreview);
   $('btnCopyJoinToken').addEventListener('click', async () => {
@@ -4197,8 +4490,11 @@
   });
   $('subGrid').addEventListener('click', (ev) => {
     const b = ev.target.closest('[data-sub-act]');
-    if (b) handleSubAction(b.dataset.subAct, b);
+    if (!b) return;
+    if (b.dataset.subAct === 'sort') { openSortMenu(b, 'subs', b.dataset.subId); return; }
+    handleSubAction(b.dataset.subAct, b);
   });
+  $('subGrid').addEventListener('pointerdown', (ev) => startSimpleDrag(ev, 'subs'));
 
   // 客户端配置：卡片操作
   $('clientGrid').addEventListener('click', async (ev) => {
@@ -4215,7 +4511,7 @@
       c = state.clients.find(x => x.id === id);
     }
     if (!c) return;
-    if (act === 'menu') { if (!nodeId) openClientMenu(btn, c); return; }
+    if (act === 'menu') { openClientMenu(btn, c, nodeId || 'local'); return; }
     if (act === 'drag') return;
     if (act === 'edit') { openDrawer('edit', c, null, nodeId || undefined); return; }
     if (act === 'group') { openDrawer('edit', c, 'cliGroup', nodeId || undefined); return; }
@@ -4242,11 +4538,15 @@
   $('clientGrid').addEventListener('pointerdown', (ev) => {
     if (ev.button !== 0) return;
     const h = ev.target.closest('.drag-handle');
-    if (!h) return;
+    if (!h || h.disabled) return;
     const card = h.closest('.client-card');
-    if (!card || card.dataset.lineType !== 'local') return;
+    if (!card) return;
+    const lineId = card.dataset.lineId || (card.dataset.lineType === 'local' ? 'local' : (card.dataset.nodeId || ''));
+    if (!lineId) return;
     ev.preventDefault();
     dragId = card.dataset.id;
+    dragLineId = lineId;
+    dragCardEl = card;
     dragPointerId = ev.pointerId;
     dragHandleEl = h;
     dragStartX = ev.clientX;
@@ -4262,8 +4562,7 @@
     if (!dragActive) {
       if (Math.abs(ev.clientX - dragStartX) < 4 && Math.abs(ev.clientY - dragStartY) < 4) return;
       dragActive = true;
-      const card = document.querySelector('#clientGrid .client-card[data-id="' + dragId + '"]');
-      if (card) card.classList.add('dragging');
+      if (dragCardEl) dragCardEl.classList.add('dragging');
       document.body.classList.add('dragging-card');
     }
     ev.preventDefault();
@@ -4273,29 +4572,69 @@
   }, { passive: false });
   document.addEventListener('pointerup', (ev) => {
     if (!dragId || ev.pointerId !== dragPointerId) return;
-    const src = dragId, target = dropTargetId, after = dropAfter;
+    const src = dragId, target = dropTargetId, after = dropAfter, lineId = dragLineId;
     cleanupDrag();
-    if (!target || target === src) return;
-    commitClientDrag(src, target, after);
+    if (!target || target === src || !lineId) return;
+    commitClientDrag(src, target, after, lineId);
   });
   document.addEventListener('pointercancel', () => { if (dragId) cleanupDrag(); });
-  window.addEventListener('blur', () => { if (dragId) cleanupDrag(); });
+  window.addEventListener('blur', () => { if (dragId) cleanupDrag(); if (simpleDrag) cleanupSimpleDrag(); });
+
+  document.addEventListener('pointermove', (ev) => {
+    if (!simpleDrag || ev.pointerId !== simpleDrag.pointerId) return;
+    if (!simpleDrag.active) {
+      if (Math.abs(ev.clientX - simpleDrag.startX) < 4 && Math.abs(ev.clientY - simpleDrag.startY) < 4) return;
+      simpleDrag.active = true;
+      if (simpleDrag.cardEl) simpleDrag.cardEl.classList.add('dragging');
+      document.body.classList.add('dragging-card');
+      simpleDrag.raf = requestAnimationFrame(simpleDragAutoScrollTick);
+    }
+    ev.preventDefault();
+    simpleDrag.lastX = ev.clientX;
+    simpleDrag.lastY = ev.clientY;
+    updateSimpleDropTarget(ev.clientX, ev.clientY);
+  }, { passive: false });
+  document.addEventListener('pointerup', (ev) => {
+    if (!simpleDrag || ev.pointerId !== simpleDrag.pointerId) return;
+    const kind = simpleDrag.kind, id = simpleDrag.id, target = simpleDrag.targetId, after = simpleDrag.after;
+    cleanupSimpleDrag();
+    if (!target || target === id) return;
+    if (kind === 'nodes') commitLineDrag(id, target, after);
+    else commitSubDrag(id, target, after);
+  });
+  document.addEventListener('pointercancel', () => { if (simpleDrag) cleanupSimpleDrag(); });
 
   $('clientMenu').addEventListener('click', async (ev) => {
     const b = ev.target.closest('button[data-order-act]');
     if (!b || b.disabled || !clientMenuId || !state) return;
-    const id = clientMenuId, act = b.dataset.orderAct;
+    const id = clientMenuId, lineId = clientMenuLineId || 'local', act = b.dataset.orderAct;
     closeClientMenu();
-    const plan = clientOrderPlan(act, id);
-    if (plan) applyClientOrder(plan);
+    const plan = clientOrderPlan(act, lineId, id);
+    if (plan) applyClientOrder(lineId, plan);
+  });
+  $('sortMenu').addEventListener('click', (ev) => {
+    const b = ev.target.closest('button[data-sort-act]');
+    if (!b || b.disabled || !sortMenu) return;
+    const kind = sortMenu.kind, id = sortMenu.id, act = b.dataset.sortAct;
+    closeSortMenu();
+    const plan = quickSortPlan(kind, id, act);
+    if (!plan) return;
+    if (kind === 'nodes') applyLineOrder(plan);
+    else applySubOrder(plan);
   });
   document.addEventListener('click', (ev) => {
-    if (!clientMenuId) return;
-    if (ev.target.closest && (ev.target.closest('#clientMenu') || ev.target.closest('[data-act="menu"]'))) return;
-    closeClientMenu();
+    const target = ev.target;
+    if (clientMenuId) {
+      const insideClient = target && target.closest && (target.closest('#clientMenu') || target.closest('[data-act="menu"]'));
+      if (!insideClient) closeClientMenu();
+    }
+    if (sortMenu) {
+      const insideSort = target && target.closest && (target.closest('#sortMenu') || target.closest('[data-node-act="sort"]') || target.closest('[data-sub-act="sort"]'));
+      if (!insideSort) closeSortMenu();
+    }
   });
-  window.addEventListener('scroll', () => { if (clientMenuId) closeClientMenu(); }, true);
-  window.addEventListener('resize', () => { if (clientMenuId) closeClientMenu(); });
+  window.addEventListener('scroll', () => { if (clientMenuId) closeClientMenu(); if (sortMenu) closeSortMenu(); }, true);
+  window.addEventListener('resize', () => { if (clientMenuId) closeClientMenu(); if (sortMenu) closeSortMenu(); });
 
   $('btnAddClient').addEventListener('click', () => openDrawer('add', null, null));
 

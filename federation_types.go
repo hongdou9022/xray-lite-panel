@@ -170,6 +170,7 @@ type clientDeletePayload struct {
 type clientSubscriptionPayload struct {
 	ClientID         string `json:"client_id"`
 	SubscriptionName string `json:"subscription_name"`
+	GroupName        string `json:"group_name,omitempty"`
 }
 
 type replaceClientsPayload struct {
@@ -270,6 +271,47 @@ func normalizeFederation(st *State) {
 			ln.LineID = strings.TrimSpace(ln.LineID)
 			ln.ClientID = strings.TrimSpace(ln.ClientID)
 			ln.ClientName = strings.TrimSpace(ln.ClientName)
+		}
+	}
+	// Migrate existing subscriptions: bound clients inherit the subscription's
+	// effective group name (local clients and remote node caches). On a node the
+	// master-side group_effective also comes from the subscription, and the next
+	// group edit or subscription sync will push the field to the node.
+	byNode := map[string]*Node{}
+	for _, n := range f.Nodes {
+		if n != nil {
+			byNode[n.ID] = n
+		}
+	}
+	for _, sub := range f.Subscriptions {
+		if sub == nil {
+			continue
+		}
+		group := subscriptionEffectiveGroup(sub)
+		for _, ln := range sub.Lines {
+			if ln == nil {
+				continue
+			}
+			var client *Client
+			if ln.LineID == LocalLineID {
+				for _, c := range st.Clients {
+					if c != nil && (c.ID == ln.ClientID || (ln.ClientID == "" && c.Name == ln.ClientName)) {
+						client = c
+						break
+					}
+				}
+			} else if n := byNode[ln.LineID]; n != nil {
+				for _, c := range n.Clients {
+					if c != nil && (c.ID == ln.ClientID || (ln.ClientID == "" && c.Name == ln.ClientName)) {
+						client = c
+						break
+					}
+				}
+			}
+			if client != nil {
+				client.SubscriptionName = sub.Name
+				client.GroupName = group
+			}
 		}
 	}
 	_ = seenName

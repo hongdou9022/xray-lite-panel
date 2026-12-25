@@ -460,7 +460,7 @@ func (p *Panel) nodeCreateClient(raw json.RawMessage) error {
 		return fmt.Errorf("命令参数无效: %w", err)
 	}
 	name := strings.TrimSpace(pl.Name)
-	if !clientNameRe.MatchString(name) {
+	if !validClientName(name) {
 		return errors.New("名称格式无效")
 	}
 	if pl.ExpireDays < 0 || pl.QuotaGB < 0 || pl.ExpireDays > 36500 || pl.QuotaGB > 1e7 {
@@ -539,7 +539,7 @@ func (p *Panel) nodeUpdateClient(raw json.RawMessage) error {
 	req := pl.Update
 	if req.Name != nil {
 		name := strings.TrimSpace(*req.Name)
-		if !clientNameRe.MatchString(name) {
+		if !validClientName(name) {
 			p.mu.Unlock()
 			return errors.New("名称格式无效")
 		}
@@ -709,6 +709,13 @@ func (p *Panel) nodeSetClientSubscription(raw json.RawMessage) error {
 		return errors.New("客户端不存在")
 	}
 	c.SubscriptionName = strings.TrimSpace(pl.SubscriptionName)
+	group := strings.TrimSpace(pl.GroupName)
+	if group != "" {
+		if !validGroupName(group) {
+			return errors.New("分组名无效")
+		}
+		c.GroupName = group
+	}
 	return p.saveLocked()
 }
 
@@ -734,7 +741,7 @@ func (p *Panel) nodeReplaceClients(raw json.RawMessage) error {
 		}
 		cp := *incoming
 		cp.Name = strings.TrimSpace(cp.Name)
-		if !clientNameRe.MatchString(cp.Name) {
+		if !validClientName(cp.Name) {
 			p.mu.Unlock()
 			return fmt.Errorf("客户端名称无效: %s", cp.Name)
 		}
@@ -873,10 +880,33 @@ func (p *Panel) nodeClientAction(raw json.RawMessage) error {
 		}
 		return nil
 	case "rotate":
+		old := *c
+		active := c.Status(now) == "active"
+		p.snapshotBefore("节点命令: 重置客户端凭据 " + old.Name)
+		c.ID = newUUID()
 		c.Token = newSubToken()
-		err := p.saveLocked()
+		newID := c.ID
+		if err := p.saveLocked(); err != nil {
+			*c = old
+			p.mu.Unlock()
+			return err
+		}
 		p.mu.Unlock()
-		return err
+		if active {
+			if err := p.reload("node rotate client " + old.Name); err != nil {
+				p.mu.Lock()
+				if cur := p.findClientLocked(newID); cur != nil {
+					*cur = old
+				}
+				_ = p.saveLocked()
+				p.mu.Unlock()
+				return err
+			}
+		}
+		if p.traffic != nil {
+			p.traffic.RenameClient(old.ID, newID)
+		}
+		return nil
 	default:
 		p.mu.Unlock()
 		return fmt.Errorf("未知客户端操作: %s", pl.Action)

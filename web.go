@@ -27,8 +27,29 @@ const (
 	oneGB         = int64(1024 * 1024 * 1024)
 )
 
-var clientNameRe = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,32}$`)
 var nodeHostRe = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$`)
+
+// validClientName allows short human-friendly names, including Chinese.
+// The name is also used as Xray's email/stats key, so punctuation other than
+// underscore, dot and hyphen is rejected (in particular ">" would corrupt the
+// user>>>email>>>traffic stats key).
+func validClientName(s string) bool {
+	s = strings.TrimSpace(s)
+	if s == "" || !utf8.ValidString(s) {
+		return false
+	}
+	runes := []rune(s)
+	if len(runes) < 1 || len(runes) > 32 {
+		return false
+	}
+	for _, r := range runes {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '.' || r == '-' {
+			continue
+		}
+		return false
+	}
+	return true
+}
 
 // validGroupName allows short human-friendly names (including Chinese).
 func validGroupName(s string) bool {
@@ -371,8 +392,10 @@ func (p *Panel) handleOverview(w http.ResponseWriter, r *http.Request) {
 		}
 		subURL := subLinkForClient(s, c)
 		subName := strings.TrimSpace(c.SubscriptionName)
+		groupEffective := effectiveGroupName(c, s.DefaultGroupName)
 		if sub := p.findSubscriptionByClientLocked(LocalLineID, c.ID); sub != nil {
 			subName = sub.Name
+			groupEffective = subscriptionEffectiveGroup(sub)
 		}
 		lineName := p.effectiveLineNameLocked()
 		views = append(views, map[string]any{
@@ -380,7 +403,7 @@ func (p *Panel) handleOverview(w http.ResponseWriter, r *http.Request) {
 			"enable": c.Enable, "status": c.Status(now),
 			"expire_at": c.ExpireAt, "quota_bytes": c.QuotaBytes,
 			"used_up": c.UsedUp, "used_down": c.UsedDown, "used_total": c.UsedUp + c.UsedDown,
-			"group_name": c.GroupName, "group_effective": effectiveGroupName(c, s.DefaultGroupName),
+			"group_name": c.GroupName, "group_effective": groupEffective,
 			"alias": "", "alias_effective": lineName,
 			"sub_url":       subURL,
 			"sub_url_clash": appendQuery(subURL, "format=clash"),
@@ -445,8 +468,8 @@ func (p *Panel) handleClientsCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := strings.TrimSpace(req.Name)
-	if !clientNameRe.MatchString(name) {
-		writeErr(w, http.StatusBadRequest, "名称只能包含字母、数字、下划线、点、连字符，最长 32 字符")
+	if !validClientName(name) {
+		writeErr(w, http.StatusBadRequest, "名称只能包含中英文、数字、下划线、点、连字符，最长 32 个字符")
 		return
 	}
 	if req.ExpireDays < 0 || req.QuotaGB < 0 || req.ExpireDays > 36500 || req.QuotaGB > 1e7 {
@@ -683,14 +706,19 @@ func (p *Panel) handleClientUpdate(w http.ResponseWriter, r *http.Request, id st
 			writeErr(w, http.StatusConflict, "客户端已关联订阅「"+boundSub.Name+"」，不能切换入站")
 			return
 		}
+		if req.GroupName != nil && strings.TrimSpace(*req.GroupName) != subscriptionEffectiveGroup(boundSub) {
+			p.mu.Unlock()
+			writeErr(w, http.StatusConflict, "客户端已关联订阅「"+boundSub.Name+"」，分组名由订阅统一管理")
+			return
+		}
 	}
 	old := *c
 	next := *c
 	if req.Name != nil {
 		name := strings.TrimSpace(*req.Name)
-		if !clientNameRe.MatchString(name) {
+		if !validClientName(name) {
 			p.mu.Unlock()
-			writeErr(w, http.StatusBadRequest, "名称格式无效")
+			writeErr(w, http.StatusBadRequest, "名称只能包含中英文、数字、下划线、点、连字符，最长 32 个字符")
 			return
 		}
 		if p.clientNameTakenLocked(name, id) {

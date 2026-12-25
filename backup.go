@@ -324,7 +324,7 @@ func prepareRestoredState(st *State, cur Settings) error {
 			return fmt.Errorf("第 %d 个客户端为空", i+1)
 		}
 		c.Name = strings.TrimSpace(c.Name)
-		if !clientNameRe.MatchString(c.Name) {
+		if !validClientName(c.Name) {
 			return fmt.Errorf("客户端名称无效: %q", c.Name)
 		}
 		if seenName[c.Name] {
@@ -377,7 +377,7 @@ func prepareRestoredState(st *State, cur Settings) error {
 			if sub == nil {
 				continue
 			}
-			if sub.Name == "" || sub.Token == "" || sub.ID == "" {
+			if !validSubscriptionName(sub.Name) || sub.Token == "" || sub.ID == "" {
 				return errors.New("备份中的订阅配置无效")
 			}
 		}

@@ -34,7 +34,7 @@ type updateSubscriptionReq struct {
 }
 
 func validSubscriptionName(s string) bool {
-	return clientNameRe.MatchString(strings.TrimSpace(s))
+	return validClientName(s)
 }
 
 func (p *Panel) firstEnabledInboundLocked(inbounds []*InboundDef) *InboundDef {
@@ -131,6 +131,7 @@ func (p *Panel) addLineToSubscription(subID, lineID string, expireDays, quotaGB 
 		}
 	}
 	subName := sub.Name
+	groupName := subscriptionEffectiveGroup(sub)
 
 	if lineID == LocalLineID {
 		if existing := findClientByName(p.State.Clients, subName); existing != nil {
@@ -139,6 +140,7 @@ func (p *Panel) addLineToSubscription(subID, lineID string, expireDays, quotaGB 
 				return nil, fmt.Errorf("本机已存在同名客户端且关联订阅「%s」", other.Name)
 			}
 			existing.SubscriptionName = subName
+			existing.GroupName = groupName
 			sub.Lines = append(sub.Lines, &SubscriptionLine{LineID: LocalLineID, ClientID: existing.ID, ClientName: existing.Name})
 			sub.UpdatedAt = now
 			_ = p.saveLocked()
@@ -153,7 +155,7 @@ func (p *Panel) addLineToSubscription(subID, lineID string, expireDays, quotaGB 
 		}
 		c := &Client{
 			ID: newUUID(), Name: subName, Inbound: def.Key, Token: newSubToken(), Enable: true,
-			ResetPeriod: resetPeriod, SubscriptionName: subName,
+			ResetPeriod: resetPeriod, GroupName: groupName, SubscriptionName: subName,
 			SortOrder: p.nextClientOrderLocked(), CreatedAt: now,
 		}
 		if resetPeriod != ResetPeriodNone {
@@ -205,9 +207,10 @@ func (p *Panel) addLineToSubscription(subID, lineID string, expireDays, quotaGB 
 			return nil, fmt.Errorf("线路「%s」的同名客户端已关联订阅「%s」", n.Name, other.Name)
 		}
 		existing.SubscriptionName = subName
+		existing.GroupName = groupName
 		sub.Lines = append(sub.Lines, &SubscriptionLine{LineID: n.ID, ClientID: existing.ID, ClientName: existing.Name})
 		sub.UpdatedAt = now
-		if _, err := p.enqueueCommandLocked(n, cmdSetClientSubscription, clientSubscriptionPayload{ClientID: existing.ID, SubscriptionName: subName}); err != nil {
+		if _, err := p.enqueueCommandLocked(n, cmdSetClientSubscription, clientSubscriptionPayload{ClientID: existing.ID, SubscriptionName: subName, GroupName: groupName}); err != nil {
 			p.mu.Unlock()
 			return nil, err
 		}
@@ -226,7 +229,7 @@ func (p *Panel) addLineToSubscription(subID, lineID string, expireDays, quotaGB 
 
 	res, timedOut, err := p.runNodeCommand(nID, cmdCreateClient, clientCreatePayload{
 		Name: subName, Inbound: def.Key, ExpireDays: expireDays, QuotaGB: quotaGB,
-		ResetPeriod: resetPeriod, SubscriptionName: subName,
+		ResetPeriod: resetPeriod, GroupName: groupName, SubscriptionName: subName,
 	}, 10*time.Second)
 	if err != nil {
 		return nil, err
@@ -256,12 +259,14 @@ func (p *Panel) addLineToSubscription(subID, lineID string, expireDays, quotaGB 
 	for _, ln := range sub.Lines {
 		if ln != nil && ln.LineID == nID {
 			created.SubscriptionName = subName
+			created.GroupName = groupName
 			cp := cloneClient(created)
 			p.mu.Unlock()
 			return cp, nil
 		}
 	}
 	created.SubscriptionName = subName
+	created.GroupName = groupName
 	sub.Lines = append(sub.Lines, &SubscriptionLine{LineID: nID, ClientID: created.ID, ClientName: created.Name})
 	sub.UpdatedAt = now
 	_ = p.saveLocked()
@@ -431,7 +436,7 @@ func (p *Panel) handleSubscriptionCreate(w http.ResponseWriter, r *http.Request)
 	}
 	name := strings.TrimSpace(req.Name)
 	if !validSubscriptionName(name) {
-		writeErr(w, http.StatusBadRequest, "订阅名称只能包含字母、数字、下划线、点、连字符，最长 32 字符")
+		writeErr(w, http.StatusBadRequest, "订阅名称只能包含中英文、数字、下划线、点、连字符，最长 32 个字符")
 		return
 	}
 	group := strings.TrimSpace(req.GroupName)
@@ -534,6 +539,8 @@ func (p *Panel) handleSubscriptionItem(w http.ResponseWriter, r *http.Request) {
 		p.handleSubscriptionDelete(w, r, id)
 	case "qr":
 		p.handleSubscriptionQRShare(w, r, id)
+	case "rotate":
+		p.handleSubscriptionRotate(w, r, id)
 	default:
 		writeErr(w, http.StatusNotFound, "unknown action")
 	}
@@ -669,6 +676,9 @@ func (p *Panel) handleSubscriptionUpdate(w http.ResponseWriter, r *http.Request,
 			sub.Note = strings.TrimSpace(*req.Note)
 		}
 		sub.UpdatedAt = p.now().Unix()
+		if req.GroupName != nil {
+			p.syncSubscriptionGroupLocked(sub)
+		}
 		_ = p.saveLocked()
 	}
 	now = p.now().Unix()
@@ -678,6 +688,176 @@ func (p *Panel) handleSubscriptionUpdate(w http.ResponseWriter, r *http.Request,
 	}
 	p.mu.Unlock()
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "subscription": view})
+}
+
+// handleSubscriptionRotate replaces the aggregate subscription token and
+// regenerates the UUID + token of every bound client on every line. Old
+// subscription links and all imported client configs stop working. Remote
+// lines must be online (and not in conflict) so the UUID change is applied
+// immediately; offline preflight fails before any token is rotated.
+func (p *Panel) handleSubscriptionRotate(w http.ResponseWriter, r *http.Request, id string) {
+	if r.Method != http.MethodPost {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	p.fedOpMu.Lock()
+	defer p.fedOpMu.Unlock()
+	now := p.now().Unix()
+
+	type remoteTarget struct {
+		lineID     string
+		lineName   string
+		clientID   string
+		clientName string
+	}
+	var remote []remoteTarget
+	var localOld *Client
+	var localLine *SubscriptionLine
+	localNewID := ""
+
+	p.mu.Lock()
+	sub := p.findSubscriptionLocked(id)
+	if sub == nil {
+		p.mu.Unlock()
+		writeErr(w, http.StatusNotFound, "订阅不存在")
+		return
+	}
+	for _, ln := range sub.Lines {
+		if ln == nil {
+			continue
+		}
+		if ln.LineID == LocalLineID {
+			c := p.findClientLocked(ln.ClientID)
+			if c == nil {
+				c = findClientByName(p.State.Clients, ln.ClientName)
+			}
+			if c == nil {
+				p.mu.Unlock()
+				writeErr(w, http.StatusConflict, "本机线路的关联客户端已不存在，无法重置")
+				return
+			}
+			localLine = ln
+			continue
+		}
+		n := p.findNodeLocked(ln.LineID)
+		if n == nil {
+			p.mu.Unlock()
+			writeErr(w, http.StatusConflict, "订阅关联的线路「"+ln.LineID+"」已不存在")
+			return
+		}
+		if n.Conflict {
+			p.mu.Unlock()
+			writeErr(w, http.StatusConflict, "线路「"+n.Name+"」存在状态冲突，请先处理冲突后再重置")
+			return
+		}
+		if !nodeOnline(n, now) {
+			p.mu.Unlock()
+			writeErr(w, http.StatusConflict, "线路「"+n.Name+"」当前离线，无法立即重置其客户端 UUID，请等待上线后再试")
+			return
+		}
+		c := findClientByID(n.Clients, ln.ClientID)
+		if c == nil {
+			c = findClientByName(n.Clients, ln.ClientName)
+		}
+		if c == nil {
+			p.mu.Unlock()
+			writeErr(w, http.StatusConflict, "线路「"+n.Name+"」的关联客户端已不存在，无法重置")
+			return
+		}
+		remote = append(remote, remoteTarget{lineID: n.ID, lineName: n.Name, clientID: c.ID, clientName: c.Name})
+	}
+
+	oldToken := sub.Token
+	p.snapshotBefore("重置订阅凭据 " + sub.Name)
+	sub.Token = newSubToken()
+	sub.UpdatedAt = now
+	localActive := false
+	if localLine != nil {
+		c := p.findClientLocked(localLine.ClientID)
+		if c == nil {
+			c = findClientByName(p.State.Clients, localLine.ClientName)
+		}
+		old := *c
+		localOld = &old
+		c.ID = newUUID()
+		c.Token = newSubToken()
+		localNewID = c.ID
+		localActive = c.Status(now) == "active"
+		localLine.ClientID = c.ID
+		localLine.ClientName = c.Name
+	}
+	if err := p.saveLocked(); err != nil {
+		if localOld != nil {
+			if cur := p.findClientLocked(localNewID); cur != nil {
+				*cur = *localOld
+			}
+			localLine.ClientID = localOld.ID
+			localLine.ClientName = localOld.Name
+		}
+		sub.Token = oldToken
+		p.mu.Unlock()
+		writeErr(w, http.StatusInternalServerError, "保存重置结果失败")
+		return
+	}
+	p.mu.Unlock()
+
+	if localOld != nil && localActive {
+		if err := p.reload("rotate subscription credentials " + localOld.Name); err != nil {
+			p.mu.Lock()
+			if cur := p.findClientLocked(localNewID); cur != nil {
+				*cur = *localOld
+			}
+			if cur := p.findSubscriptionLocked(id); cur != nil {
+				cur.Token = oldToken
+				if localLine != nil {
+					localLine.ClientID = localOld.ID
+					localLine.ClientName = localOld.Name
+				}
+			}
+			_ = p.saveLocked()
+			p.mu.Unlock()
+			writeErr(w, http.StatusInternalServerError, "重置后应用 Xray 配置失败: "+err.Error())
+			return
+		}
+	}
+	if localOld != nil && p.traffic != nil {
+		p.traffic.RenameClient(localOld.ID, localNewID)
+	}
+
+	var errs []string
+	pending := false
+	for _, rt := range remote {
+		res, timedOut, err := p.runNodeCommand(rt.lineID, "client_action", map[string]any{
+			"client_id": rt.clientID, "action": "rotate",
+		}, 12*time.Second)
+		if err != nil {
+			errs = append(errs, rt.lineName+"："+err.Error())
+			continue
+		}
+		if timedOut {
+			pending = true
+			continue
+		}
+		if !res.OK {
+			errs = append(errs, rt.lineName+"："+res.Error)
+		}
+	}
+
+	now = p.now().Unix()
+	p.mu.Lock()
+	sub = p.findSubscriptionLocked(id)
+	var view map[string]any
+	if sub != nil {
+		view = p.subscriptionViewLocked(sub, now)
+	}
+	p.mu.Unlock()
+	if len(errs) > 0 {
+		writeJSON(w, http.StatusBadGateway, map[string]any{
+			"error": "部分线路重置失败：" + strings.Join(errs, "；"), "subscription": view,
+		})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "subscription": view, "pending": pending})
 }
 
 func (p *Panel) handleSubscriptionDelete(w http.ResponseWriter, r *http.Request, id string) {
@@ -760,6 +940,49 @@ func subscriptionEffectiveGroup(sub *Subscription) string {
 		return g
 	}
 	return sub.Name
+}
+
+// syncSubscriptionGroupLocked makes every bound client inherit the
+// subscription's effective group name. Local clients are updated immediately;
+// remote clients get a persistent command so the node's Xray-side state hash
+// stays in sync with the master.
+func (p *Panel) syncSubscriptionGroupLocked(sub *Subscription) {
+	if sub == nil {
+		return
+	}
+	group := subscriptionEffectiveGroup(sub)
+	for _, ln := range sub.Lines {
+		if ln == nil {
+			continue
+		}
+		if ln.LineID == LocalLineID {
+			c := p.findClientLocked(ln.ClientID)
+			if c == nil {
+				c = findClientByName(p.State.Clients, ln.ClientName)
+			}
+			if c != nil {
+				c.SubscriptionName = sub.Name
+				c.GroupName = group
+			}
+			continue
+		}
+		n := p.findNodeLocked(ln.LineID)
+		if n == nil {
+			continue
+		}
+		c := findClientByID(n.Clients, ln.ClientID)
+		if c == nil {
+			c = findClientByName(n.Clients, ln.ClientName)
+		}
+		if c == nil {
+			continue
+		}
+		c.SubscriptionName = sub.Name
+		c.GroupName = group
+		_, _ = p.enqueueCommandLocked(n, cmdSetClientSubscription, clientSubscriptionPayload{
+			ClientID: c.ID, SubscriptionName: sub.Name, GroupName: group,
+		})
+	}
 }
 
 func subscriptionLink(s Settings, sub *Subscription, suffix string) string {

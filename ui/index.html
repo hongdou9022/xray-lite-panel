@@ -268,6 +268,14 @@
   .toolbar .info { font-size: 12px; color: var(--dim); }
   .toolbar .info b { color: #dbe4ff; font-weight: 650; font-size: 13.5px; margin-right: 7px; }
   .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 15px; margin-bottom: 15px; }
+  .client-lines { display: flex; flex-direction: column; gap: 18px; margin-bottom: 15px; }
+  .client-line-group { min-width: 0; }
+  .client-line-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 13px; margin-bottom: 10px; border-radius: 12px; border: 1px solid var(--border-soft); background: rgba(13, 20, 40, .72); }
+  .client-line-head .clh-name { font-size: 14px; font-weight: 750; color: #e8eeff; }
+  .client-line-head .clh-host { font-size: 11.5px; color: var(--dim); word-break: break-all; }
+  .client-line-head .clh-count { margin-left: auto; font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+  .client-line-grid { margin-bottom: 0; }
+  .client-line-empty { border-radius: 12px; border: 1px dashed var(--border-soft); padding: 14px; color: var(--dim); font-size: 12px; text-align: center; }
   .client-card {
     position: relative; border-radius: 17px; padding: 17px 17px 15px; min-width: 0; overflow: hidden;
     background: linear-gradient(180deg, rgba(19, 27, 51, .9), rgba(11, 17, 34, .9));
@@ -847,7 +855,7 @@
             <h1>客户端配置</h1>
             <span class="node-pill"><span class="pulse"></span><span id="clientsPill">加载中…</span></span>
           </div>
-          <p class="page-sub">配置订阅分组、到期时间、流量配额；节点显示名直接使用所属线路名称，点击卡片右上角手柄可拖动排序</p>
+          <p class="page-sub">按线路分组展示本机与各从端客户端；配置分组、到期时间与流量配额，节点显示名直接使用所属线路名称</p>
         </div>
         <div class="head-actions">
           <div class="search">
@@ -861,63 +869,11 @@
         </div>
       </header>
 
-      <section class="panel settings-panel">
-        <div class="panel-head">
-          <h2>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-            订阅与线路设置
-          </h2>
-          <span class="small dim">对全部客户端立即生效</span>
-        </div>
-        <div class="settings-grid">
-          <div class="set-field">
-            <div class="lbl">订阅地址前缀 <span class="tag">订阅前缀</span></div>
-            <div class="set-input">
-              <input id="subBaseInput" placeholder="例如 https://sub.example.com（留空 = 默认 http://公网IP:2096）" spellcheck="false">
-              <button class="btn sm grad" id="btnSaveSubBase">保存</button>
-            </div>
-            <div class="set-hint">实际订阅链接 = 前缀 + <code id="subPathTip">/sub/</code> + 客户端 token，保存后所有客户端立即更新。
-              <div id="subBaseEffective" style="margin-top:3px;color:#9db4ff"></div>
-            </div>
-          </div>
-          <div class="set-field">
-            <div class="lbl">线路地址（节点域名） <span class="tag green" id="nodeHostTag">已设置域名</span></div>
-            <div class="set-input">
-              <input id="nodeHostInput" placeholder="例如 panel.example.com（留空 = 使用公网 IP）" spellcheck="false">
-              <button class="btn sm grad" id="btnSaveNodeHost">保存</button>
-            </div>
-            <div class="set-hint">只填纯域名或 IP，不带 http://、端口和路径；留空则回退公网 IP。
-              <div id="nodeHostEffective" style="margin-top:3px;color:#9db4ff"></div>
-            </div>
-          </div>
-          <div class="set-field set-field-wide">
-            <div class="lbl">默认分组名 <span class="tag amber" id="defaultGroupTag">未设置</span></div>
-            <div class="set-input">
-              <input id="defaultGroupInput" maxlength="40" placeholder="例如 OC（留空 = 未单独设置的客户端使用客户端名称）" spellcheck="false">
-              <button class="btn sm grad" id="btnSaveDefaultGroup">保存</button>
-            </div>
-            <div class="set-hint">未单独设置「订阅分组名」的客户端统一使用这个分组；单个客户端的分组名可单独覆盖。会同时写入 v2rayN 的 remarks 和 v2rayNG 的 # 分组备注。
-              <div id="defaultGroupEffective" style="margin-top:3px;color:#9db4ff"></div>
-            </div>
-          </div>
-          <div class="set-field set-field-wide">
-            <div class="lbl">本机线路名称 <span class="tag" id="lineNameTag">本机</span></div>
-            <div class="set-input">
-              <input id="lineNameInput" maxlength="40" placeholder="例如 OC（留空 = 本机）" spellcheck="false">
-              <button class="btn sm grad" id="btnSaveLineName">保存</button>
-            </div>
-            <div class="set-hint">用于在线路管理、订阅卡片中标识这台主控 VPS，并直接作为订阅里本机节点的显示名；最多 40 个字符，留空恢复为「本机」。
-              <div id="lineNameEffective" style="margin-top:3px;color:#9db4ff"></div>
-            </div>
-          </div>
-        </div>
-      </section>
-
       <div class="toolbar">
         <div class="info" id="clientsSummary"></div>
         <div class="seg" id="clientFilters"></div>
       </div>
-      <section class="grid" id="clientGrid"></section>
+      <section class="client-lines" id="clientGrid"></section>
       <div id="emptyTip" class="panel empty-state" hidden>还没有客户端，点击右上角「添加客户端」创建一个。</div>
     </div>
 
@@ -949,7 +905,6 @@
         </div>
       </section>
 
-      <section class="panel" id="localLineCard" style="margin-bottom:15px"></section>
       <div id="nodeGrid" class="node-grid"></div>
       <div id="nodesEmpty" class="panel empty-state" hidden>还没有从端线路。点击右上角「新建线路」，按提示在 VPS 上启动从端容器即可自动加入。</div>
     </div>
@@ -962,7 +917,7 @@
             <h1>订阅管理</h1>
             <span class="node-pill"><span class="pulse" id="subsPillPulse"></span><span id="subsPill">加载中…</span></span>
           </div>
-          <p class="page-sub">订阅只包含勾选的线路：线路上已有同名客户端就直接绑定，没有就自动创建一个同名客户端</p>
+          <p class="page-sub">订阅名称支持中文；勾选线路后按订阅名称绑定同名客户端或自动创建，各线路客户端分组名统一继承订阅分组</p>
         </div>
         <div class="head-actions">
           <button class="btn" id="btnSubsRefresh">
@@ -976,9 +931,41 @@
         </div>
       </header>
 
+      <section class="panel settings-panel">
+        <div class="panel-head">
+          <h2>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            订阅地址与分组设置
+          </h2>
+          <span class="small dim">对全部订阅立即生效</span>
+        </div>
+        <div class="settings-grid">
+          <div class="set-field">
+            <div class="lbl">订阅地址前缀 <span class="tag">订阅前缀</span></div>
+            <div class="set-input">
+              <input id="subBaseInput" placeholder="例如 https://sub.example.com（留空 = 默认 http://公网IP:2096）" spellcheck="false">
+              <button class="btn sm grad" id="btnSaveSubBase">保存</button>
+            </div>
+            <div class="set-hint">实际订阅链接 = 前缀 + <code id="subPathTip">/sub/</code> + 订阅 token，保存后所有订阅立即更新。
+              <div id="subBaseEffective" style="margin-top:3px;color:#9db4ff"></div>
+            </div>
+          </div>
+          <div class="set-field">
+            <div class="lbl">默认分组名 <span class="tag amber" id="defaultGroupTag">未设置</span></div>
+            <div class="set-input">
+              <input id="defaultGroupInput" maxlength="40" placeholder="例如 OC（留空 = 未绑定订阅的客户端使用客户端名称）" spellcheck="false">
+              <button class="btn sm grad" id="btnSaveDefaultGroup">保存</button>
+            </div>
+            <div class="set-hint">订阅里各线路客户端的分组名统一继承该订阅的分组名（留空则继承订阅名称）；这里的默认分组名只用于未绑定订阅的客户端。会同时写入 v2rayN 的 remarks 和 v2rayNG 的 # 分组备注。
+              <div id="defaultGroupEffective" style="margin-top:3px;color:#9db4ff"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <section class="panel nodes-intro">
         <div class="cfg-desc">
-          每个客户端最多关联一个订阅，每条线路在一个订阅里最多使用一个客户端。创建订阅时会按订阅名称在每个勾选线路上查找同名且未绑定的客户端，找到就直接绑定（保留原凭据、已用流量与到期时间）；否则自动创建同名客户端并套用下面填写的默认有效期 / 流量 / 重置周期。删除订阅或取消勾选线路会一并删除关联客户端（离线线路记为待删除，上线后自动补删）。聚合链接支持 Base64（v2rayN / v2rayNG）、<code>?format=clash</code> 与 <code>?format=json</code>。
+          订阅名称支持中文。每个客户端最多关联一个订阅，每条线路在一个订阅里最多使用一个客户端。创建订阅时会按订阅名称在每个勾选线路上查找同名且未绑定的客户端，找到就直接绑定（保留原凭据、已用流量与到期时间）；否则自动创建同名客户端并套用下面填写的默认有效期 / 流量 / 重置周期。各线路客户端的分组名统一继承该订阅的分组名；删除订阅或取消勾选线路会一并删除关联客户端（离线线路记为待删除，上线后自动补删）。聚合链接支持 Base64（v2rayN / v2rayNG）、<code>?format=clash</code> 与 <code>?format=json</code>。
         </div>
       </section>
 
@@ -1353,7 +1340,7 @@
       <div class="avatar av-violet" id="drawerAvatar">D</div>
       <div>
         <b id="drawerTitle">编辑客户端</b>
-        <small id="drawerSubTitle">保存后立即应用到 Xray 配置与订阅链接</small>
+        <small id="drawerSubTitle">保存后立即应用到 Xray 配置</small>
       </div>
       <button class="close" id="drawerClose" title="关闭">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
@@ -1363,12 +1350,12 @@
       <div class="bound-note" id="cliBoundNote" hidden></div>
       <div class="form-row">
         <label for="cliName">客户端名称 <small>Xray 统计键（email）</small></label>
-        <input id="cliName" maxlength="32" spellcheck="false" placeholder="英文/数字/下划线，最长 32 字符">
+        <input id="cliName" maxlength="32" spellcheck="false" placeholder="中英文/数字/下划线，最长 32 字符">
       </div>
       <div class="form-row">
         <label for="cliAlias">线路别名 <small>直接使用所属线路名称</small></label>
         <input id="cliAlias" disabled placeholder="由线路名称决定">
-        <div class="form-hint">节点在客户端里显示的名称直接使用所属线路名称；本机线路名称可在「客户端 → 订阅与线路设置」中修改。</div>
+        <div class="form-hint">节点在客户端里显示的名称直接使用所属线路名称；本机线路名称可在「线路管理」中修改。</div>
       </div>
       <div class="form-row">
         <label for="cliGroup">订阅分组名 <small>留空 = 默认分组 / 客户端名称</small></label>
@@ -1411,26 +1398,6 @@
       <div class="form-row">
         <label for="cliNote">备注 <small>可选</small></label>
         <textarea id="cliNote" maxlength="200" rows="2" spellcheck="false"></textarea>
-      </div>
-      <div id="drawerSubSection">
-        <div class="drawer-sub">订阅链接</div>
-        <div class="sub-row" style="margin-top:0">
-          <code id="drawerSubUrl"></code>
-          <button class="icon-btn" id="drawerCopySub" title="复制">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-          </button>
-          <button class="icon-btn" id="drawerQrBtn" title="二维码">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3z"/></svg>
-          </button>
-        </div>
-        <div class="form-hint">支持 Base64（v2rayN）/ Clash YAML / JSON 三种格式。</div>
-      </div>
-      <div id="drawerSecuritySection">
-        <div class="drawer-sub">安全</div>
-        <div class="quick-actions">
-          <button type="button" class="btn sm danger" id="btnRotateCred">重置凭据（UUID + 订阅 token）</button>
-        </div>
-        <div class="form-hint">重置后旧订阅链接和已导入的客户端配置立即失效，需要重新导入；若客户端正在使用，Xray 会短暂重载断开连接。</div>
       </div>
       <div class="form-err" id="cliErr"></div>
     </div>
@@ -1489,8 +1456,8 @@
     </div>
     <div class="modal-scroll">
       <div class="form-row">
-        <label for="nodeName">线路名称 <small>用于订阅分组展示与节点名前缀</small></label>
-        <input id="nodeName" maxlength="40" spellcheck="false" placeholder="例如 OS、SJ（不能使用 local / 本机）">
+        <label for="nodeName">线路名称 <small>直接作为订阅里节点的显示名与分组默认值</small></label>
+        <input id="nodeName" maxlength="40" spellcheck="false" placeholder="例如 春川、OS、SJ（从端不能使用 local / 本机）">
       </div>
       <div class="form-row">
         <label for="nodeHost">线路地址（节点域名） <small>填纯域名或 IP</small></label>
@@ -1571,11 +1538,11 @@
     <div class="modal-scroll">
       <div class="form-two">
         <div class="form-row">
-          <label for="subName">订阅名称 <small>同时用作新建客户端的名称</small></label>
-          <input id="subName" maxlength="32" spellcheck="false" placeholder="字母/数字/下划线/点/连字符，最长 32 字符">
+          <label for="subName">订阅名称 <small>支持中文，同时用作新建客户端的名称</small></label>
+          <input id="subName" maxlength="32" spellcheck="false" placeholder="中英文/数字/下划线，最长 32 字符">
         </div>
         <div class="form-row">
-          <label for="subGroup">分组名称 <small>留空 = 使用订阅名称</small></label>
+          <label for="subGroup">分组名称 <small>留空 = 使用订阅名称；各线路客户端统一继承</small></label>
           <input id="subGroup" maxlength="40" spellcheck="false" placeholder="订阅分组名，可填中文">
         </div>
       </div>
@@ -1818,7 +1785,14 @@
     return lbl;
   }
 
-  function statusOf(c) { return STATUS_META[c.status] || { text: c.status, cls: 'off' }; }
+  function statusOf(c) { return STATUS_META[c.status] || { text: c.status || '未知', cls: 'off' }; }
+
+  function validClientNameText(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return false;
+    if ([...s].length < 1 || [...s].length > 32) return false;
+    return /^[\p{L}\p{N}_.-]+$/u.test(s);
+  }
   function avatarClass(i) { return AVATAR_CLASSES[((i % 3) + 3) % 3]; }
   function initialOf(name) { return String(name || '?').trim().charAt(0).toUpperCase() || '?'; }
   function inboundByKey(key) { return (state && state.inbounds || []).find(i => i.key === key) || null; }
@@ -1872,6 +1846,7 @@
       loadSubscriptions(false);
     } else if (v === 'clients') {
       renderClients();
+      loadNodes(false);
     } else if (v === 'subscriptions') {
       renderSubscriptions();
       loadSubscriptions(true);
@@ -1912,8 +1887,8 @@
     badge.hidden = state.clients.length === 0;
     if (currentView === 'home') renderHome();
     else if (currentView === 'nodes') { renderNodes(); loadNodes(false); if (!subsData) loadSubscriptions(false); }
-    else if (currentView === 'clients') renderClients();
-    else if (currentView === 'subscriptions') { renderSubscriptions(); loadSubscriptions(false); if (!nodesData) loadNodes(false); }
+    else if (currentView === 'clients') { renderClients(); if (!nodesLoading) loadNodes(false); }
+    else if (currentView === 'subscriptions') { renderSubscriptions(); loadSubscriptions(false); if (!nodesLoading) loadNodes(false); }
     else if (currentView === 'traffic') loadTraffic(false);
     else if (currentView === 'logs') renderLogs(false);
     else if (currentView === 'settings') renderSettings();
@@ -2140,100 +2115,132 @@
   }
 
   // ================= 客户端配置 =================
+  function clientLineList() {
+    const out = [];
+    if (!state) return out;
+    const s = state.settings || {};
+    out.push({
+      id: 'local', type: 'local', name: lineNameLocal(),
+      host: s.node_host_effective || s.public_host || '',
+      online: true, conflict: false, status: 'online',
+      clients: state.clients || [], inbounds: state.inbounds || [], node: null
+    });
+    ((nodesData && nodesData.nodes) || []).forEach(n => {
+      out.push({
+        id: n.id, type: 'node', name: n.name,
+        host: n.node_host_effective || n.node_host || '',
+        online: !!n.online, conflict: !!n.conflict, status: n.status,
+        clients: n.clients || [], inbounds: n.inbounds || [], node: n
+      });
+    });
+    return out;
+  }
+
+  function renderClientCard(entry, idx, now) {
+    const c = entry.c, line = entry.line;
+    const remote = line.type === 'node';
+    const st = statusOf(c);
+    const inb = (line.inbounds || []).find(i => i.key === c.inbound) || {};
+    const exp = fmtExpireInfo(c.expire_at, now);
+    let progress;
+    if (c.quota_bytes > 0) {
+      const pct = Math.min(100, c.used_total / c.quota_bytes * 100);
+      const pctTxt = pct >= 10 ? pct.toFixed(0) : pct.toFixed(1);
+      const left = Math.max(0, c.quota_bytes - c.used_total);
+      progress =
+        '<div class="cc-meta"><span>流量配额</span><b>' + fmtBytes(c.used_total) + ' <small>/ ' + fmtBytes(c.quota_bytes) + ' · ' + pctTxt + '%</small></b></div>' +
+        '<div class="bar"><i style="width:' + Math.max(pct, 1.5).toFixed(1) + '%"></i></div>' +
+        '<div class="usage-line"><span><span class="up">↑ ' + fmtBytes(c.used_up) + '</span> · <span class="down">↓ ' + fmtBytes(c.used_down) + '</span></span>' +
+        '<span>' + (c.used_total >= c.quota_bytes ? '已超额' : '剩 ' + fmtBytes(left)) + '</span></div>';
+    } else {
+      progress =
+        '<div class="cc-meta"><span>累计流量</span><b>' + fmtBytes(c.used_total) + '</b></div>' +
+        '<div class="bar unlimited"><i style="width:100%"></i></div>' +
+        '<div class="usage-line"><span><span class="up">↑ ' + fmtBytes(c.used_up) + '</span> · <span class="down">↓ ' + fmtBytes(c.used_down) + '</span></span><span>不限流量</span></div>';
+    }
+    const group = c.group_effective || c.group_name || c.name;
+    const groupTagCls = group && group !== c.name ? 'amber' : '';
+    const bound = !!c.subscription_name;
+    const groupControl = bound
+      ? '<span title="分组名继承自订阅，在订阅管理中修改">' + esc(group) + ' <span class="dim" style="font-weight:400">继承订阅</span></span>'
+      : esc(group) + ' <button class="link-btn" data-act="group" data-id="' + esc(c.id) + '">修改</button>';
+    const dragHandle = remote ? '' :
+      '<button class="drag-handle" type="button" data-act="drag" data-id="' + esc(c.id) + '" title="按住拖动排序" aria-label="拖动排序">' + ICON_GRIP + '</button>';
+    return '<article class="client-card' + (!remote && c.pinned ? ' pinned' : '') + '" data-id="' + esc(c.id) + '" data-node-id="' + esc(remote ? line.id : '') + '" data-line-type="' + (remote ? 'node' : 'local') + '">' +
+      '<div class="cc-top"><div class="avatar ' + avatarClass(idx) + '">' + esc(initialOf(c.name)) + '</div>' +
+      '<div style="min-width:0;flex:1"><div class="cc-name">' + esc(c.name) + '</div><div class="cc-alias">线路别名 · ' + esc(line.name) + '</div></div>' +
+      '<div class="cc-side"><span class="status ' + st.cls + ' cc-status"><span class="dot"></span>' + st.text + '</span>' + dragHandle + '</div></div>' +
+      '<div class="cc-tags">' +
+      (!remote && c.pinned ? '<span class="tag pin">' + ICON_PIN + '置顶</span>' : '') +
+      '<span class="tag violet">' + esc(c.inbound_name || c.inbound) + '</span>' +
+      ((inb.public_port || inb.port) ? '<span class="tag" title="Xray 内部监听 ' + esc((inb.listen || '0.0.0.0') + ':' + (inb.port || '')) + '">端口 ' + (inb.public_port || inb.port) + '</span>' : '') +
+      '<span class="tag ' + groupTagCls + '">分组 ' + esc(group) + '</span>' +
+      (c.subscription_name ? '<span class="tag green" title="已关联订阅；在订阅管理中统一重置订阅地址与各线路 UUID">订阅 ' + esc(c.subscription_name) + '</span>' : '') +
+      '</div>' +
+      '<div class="kv-line" style="border-top:0;padding-top:0"><span>线路别名</span><b>' + esc(line.name) + '</b></div>' +
+      '<div class="kv-line"><span>订阅分组名</span><b>' + groupControl + '</b></div>' +
+      '<div class="kv-line"><span>有效期</span><b>' + ICON_CLOCK + (c.expire_at ? exp.html : '永久有效') + '</b></div>' +
+      '<div style="padding-top:11px">' + progress + '</div>' +
+      '<div class="cc-foot"><button class="switch ' + (c.enable ? '' : 'off') + '" data-act="toggle" data-id="' + esc(c.id) + '" title="' + (c.enable ? '停用' : '启用') + '"></button>' +
+      '<span class="label">' + (c.enable ? '已启用' : '已停用') + '</span>' +
+      (remote ? '' : '<button class="mini-act" type="button" data-act="menu" data-id="' + esc(c.id) + '">' + ICON_SORT + '排序</button>') +
+      '<button class="mini-act primary" data-act="edit" data-id="' + esc(c.id) + '">' + ICON_EDIT + '编辑配置</button></div>' +
+      '</article>';
+  }
+
   function renderClients() {
     const d = state;
     if (!d) return;
     if (clientMenuId) closeClientMenu();
-    const s = d.settings;
-    if (!subBaseDirty) $('subBaseInput').value = s.sub_public_base || '';
-    $('subPathTip').textContent = s.sub_path || '/sub/';
-    $('subBaseEffective').textContent = '当前生效的订阅前缀：' + s.sub_base;
-    if (!nodeHostDirty) $('nodeHostInput').value = s.node_host || '';
-    $('nodeHostEffective').textContent = '当前生效的线路地址：' + s.node_host_effective + (s.node_host ? '' : '（未设置域名，正在使用公网 IP）');
-    const nodeTag = $('nodeHostTag');
-    nodeTag.textContent = s.node_host ? '已设置域名' : '使用公网 IP';
-    nodeTag.className = 'tag ' + (s.node_host ? 'green' : 'amber');
-    if (!defaultGroupDirty) $('defaultGroupInput').value = s.default_group_name || '';
-    $('defaultGroupEffective').textContent = s.default_group_name
-      ? ('当前默认分组：' + s.default_group_name + '（未单独设置分组名的客户端使用该分组）')
-      : '当前未设置默认分组：未单独设置分组名的客户端使用各自的客户端名称';
-    const defaultGroupTag = $('defaultGroupTag');
-    defaultGroupTag.textContent = s.default_group_name ? '已设置' : '未设置';
-    defaultGroupTag.className = 'tag ' + (s.default_group_name ? 'green' : 'amber');
-    if (!lineNameDirty) $('lineNameInput').value = s.line_name && s.line_name !== '本机' ? s.line_name : '';
-    $('lineNameTag').textContent = s.line_name || '本机';
-    $('lineNameTag').className = 'tag ' + (s.line_name && s.line_name !== '本机' ? 'green' : 'amber');
-    $('lineNameEffective').textContent = '当前本机线路名称：' + (s.line_name || '本机') + '（订阅中的本机节点别名会直接使用该名称）';
-
-    const all = d.clients || [];
+    const lines = clientLineList();
+    const entries = [];
+    lines.forEach(line => {
+      (line.clients || []).forEach(c => entries.push({ c, line }));
+    });
+    const all = entries.map(e => e.c);
     const counts = { active: 0, disabled: 0, expired: 0, quota: 0 };
     all.forEach(c => { if (counts[c.status] != null) counts[c.status]++; });
     const abnormal = all.length - counts.active;
     $('clientsPill').textContent = all.length + ' 个客户端 · ' + (abnormal === 0 ? '全部正常' : (abnormal + ' 个需处理'));
-    $('clientsSummary').innerHTML = '<b>' + (clientSearch || clientFilter !== 'all' ? '筛选结果' : '全部客户端') + '</b>共 ' + all.length +
-      ' 个 · 正常 ' + counts.active + ' · 停用 ' + counts.disabled + ' · 已过期 ' + counts.expired + (counts.quota ? ' · 流量超额 ' + counts.quota : '');
+    $('clientsSummary').innerHTML = '<b>' + (clientSearch || clientFilter !== 'all' ? '筛选结果' : '全部客户端') + '</b>共 ' + all.length + ' 个 · 正常 ' + counts.active + ' · 停用 ' + counts.disabled + ' · 已过期 ' + counts.expired + (counts.quota ? ' · 流量超额 ' + counts.quota : '');
     const defs = [['all', '全部', all.length], ['active', '正常', counts.active], ['disabled', '停用', counts.disabled], ['expired', '已过期', counts.expired], ['quota', '超额', counts.quota]];
     $('clientFilters').innerHTML = defs.map(([k, label, n]) =>
       '<button data-filter="' + k + '" class="' + (clientFilter === k ? 'on' : '') + '">' + label + ' ' + n + '</button>').join('');
 
     const q = clientSearch.toLowerCase();
-    const list = all.filter(c => {
+    const matches = c => {
       if (clientFilter !== 'all' && c.status !== clientFilter) return false;
       if (!q) return true;
-      return [c.name, c.alias_effective, c.group_effective, c.inbound_name, c.note, c.subscription_name].some(v => String(v || '').toLowerCase().includes(q));
-    });
+      return [c.name, c.alias_effective, c.group_effective, c.group_name, c.inbound_name, c.note, c.subscription_name].some(v => String(v || '').toLowerCase().includes(q));
+    };
     const now = d.server_time;
-    $('clientGrid').innerHTML = list.map(c => {
-      const i = all.findIndex(x => x.id === c.id);
-      const st = statusOf(c);
-      const inb = inboundByKey(c.inbound) || {};
-      const exp = fmtExpireInfo(c.expire_at, now);
-      let progress;
-      if (c.quota_bytes > 0) {
-        const pct = Math.min(100, c.used_total / c.quota_bytes * 100);
-        const pctTxt = pct >= 10 ? pct.toFixed(0) : pct.toFixed(1);
-        const left = Math.max(0, c.quota_bytes - c.used_total);
-        progress =
-          '<div class="cc-meta"><span>流量配额</span><b>' + fmtBytes(c.used_total) + ' <small>/ ' + fmtBytes(c.quota_bytes) + ' · ' + pctTxt + '%</small></b></div>' +
-          '<div class="bar"><i style="width:' + Math.max(pct, 1.5).toFixed(1) + '%"></i></div>' +
-          '<div class="usage-line"><span><span class="up">↑ ' + fmtBytes(c.used_up) + '</span> · <span class="down">↓ ' + fmtBytes(c.used_down) + '</span></span>' +
-          '<span>' + (c.used_total >= c.quota_bytes ? '已超额' : '剩 ' + fmtBytes(left)) + '</span></div>';
-      } else {
-        progress =
-          '<div class="cc-meta"><span>累计流量</span><b>' + fmtBytes(c.used_total) + '</b></div>' +
-          '<div class="bar unlimited"><i style="width:100%"></i></div>' +
-          '<div class="usage-line"><span><span class="up">↑ ' + fmtBytes(c.used_up) + '</span> · <span class="down">↓ ' + fmtBytes(c.used_down) + '</span></span><span>不限流量</span></div>';
-      }
-      const groupTagCls = c.group_effective && c.group_effective !== c.name ? 'amber' : '';
-      return '<article class="client-card' + (c.pinned ? ' pinned' : '') + '" data-id="' + esc(c.id) + '">' +
-        '<div class="cc-top"><div class="avatar ' + avatarClass(i) + '">' + esc(initialOf(c.name)) + '</div>' +
-        '<div style="min-width:0;flex:1"><div class="cc-name">' + esc(c.name) + '</div><div class="cc-alias">线路别名 · ' + esc(c.alias_effective || c.name) + '</div></div>' +
-        '<div class="cc-side"><span class="status ' + st.cls + ' cc-status"><span class="dot"></span>' + st.text + '</span>' +
-        '<button class="drag-handle" type="button" data-act="drag" data-id="' + esc(c.id) + '" title="按住拖动排序" aria-label="拖动排序">' + ICON_GRIP + '</button></div></div>' +
-        '<div class="cc-tags">' +
-        (c.pinned ? '<span class="tag pin">' + ICON_PIN + '置顶</span>' : '') +
-        '<span class="tag violet">' + esc(c.inbound_name || c.inbound) + '</span>' +
-        ((inb.public_port || inb.port) ? '<span class="tag" title="Xray 内部监听 ' + esc((inb.listen || '0.0.0.0') + ':' + (inb.port || '')) + '">端口 ' + (inb.public_port || inb.port) + '</span>' : '') +
-        '<span class="tag ' + groupTagCls + '">分组 ' + esc(c.group_effective || c.name) + '</span>' +
-        (c.subscription_name ? '<span class="tag green" title="已关联订阅；改名、切换入站、删除、重置凭据需先在订阅管理中移除该线路">订阅 ' + esc(c.subscription_name) + '</span>' : '') +
+    const filtering = !!clientSearch || clientFilter !== 'all';
+    let shown = 0;
+    let idx = 0;
+    const html = lines.map(line => {
+      const list = (line.clients || []).filter(matches);
+      if (filtering && list.length === 0) return '';
+      shown += list.length;
+      const st = line.type === 'local'
+        ? { text: '本机', cls: 'ok' }
+        : nodeStatusMeta(line);
+      const tag = line.type === 'local' ? '<span class="tag violet">主控</span>' : '<span class="tag">从端</span>';
+      const cards = list.map(c => renderClientCard({ c, line }, idx++, now)).join('');
+      return '<section class="client-line-group" data-line-id="' + esc(line.id) + '">' +
+        '<div class="client-line-head">' +
+          tag +
+          '<span class="clh-name">' + esc(line.name) + '</span>' +
+          '<span class="status ' + st.cls + '"><span class="dot"></span>' + st.text + '</span>' +
+          '<span class="clh-host">' + esc(line.host || '') + '</span>' +
+          '<span class="clh-count">' + (line.clients || []).length + ' 个客户端</span>' +
         '</div>' +
-        '<div class="kv-line" style="border-top:0;padding-top:0"><span>线路别名</span><b>' + esc(c.alias_effective || c.name) + '</b></div>' +
-        '<div class="kv-line"><span>订阅分组名</span><b>' + esc(c.group_effective || c.name) +
-        ' <button class="link-btn" data-act="group" data-id="' + esc(c.id) + '">修改</button></b></div>' +
-        '<div class="kv-line"><span>有效期</span><b>' + ICON_CLOCK + (c.expire_at ? exp.html : '永久有效') + '</b></div>' +
-        '<div style="padding-top:11px">' + progress + '</div>' +
-        '<div class="sub-row"><code title="' + esc(c.sub_url) + '">' + esc(c.sub_url) + '</code>' +
-        '<button class="icon-btn" data-act="copy" data-id="' + esc(c.id) + '" title="复制订阅链接">' + ICON_COPY + '</button>' +
-        '<button class="icon-btn" data-act="qr" data-id="' + esc(c.id) + '" title="二维码">' + ICON_QR + '</button></div>' +
-        '<div class="cc-foot"><button class="switch ' + (c.enable ? '' : 'off') + '" data-act="toggle" data-id="' + esc(c.id) + '" title="' + (c.enable ? '停用' : '启用') + '"></button>' +
-        '<span class="label">' + (c.enable ? '已启用' : '已停用') + '</span>' +
-        '<button class="mini-act" type="button" data-act="menu" data-id="' + esc(c.id) + '">' + ICON_SORT + '排序</button>' +
-        '<button class="mini-act primary" data-act="edit" data-id="' + esc(c.id) + '">' + ICON_EDIT + '编辑配置</button></div>' +
-        '</article>';
+        (cards ? '<div class="client-line-grid grid">' + cards + '</div>' : '<div class="client-line-empty">该线路暂无客户端</div>') +
+      '</section>';
     }).join('');
+    $('clientGrid').innerHTML = html;
     const empty = $('emptyTip');
-    if (list.length === 0) {
-      empty.textContent = all.length === 0 ? '还没有客户端，点击右上角「添加客户端」创建一个。' : '没有匹配当前搜索 / 筛选条件的客户端。';
+    if (shown === 0) {
+      empty.textContent = all.length === 0 ? '还没有客户端，在「订阅管理」中创建订阅会自动创建并绑定各线路客户端。' : '没有匹配当前搜索 / 筛选条件的客户端。';
       empty.hidden = false;
     } else {
       empty.hidden = true;
@@ -2370,7 +2377,7 @@
       return;
     }
     const under = document.elementFromPoint(x, y);
-    const overCard = under && under.closest ? under.closest('.client-card') : null;
+    const overCard = under && under.closest ? under.closest('.client-card[data-line-type="local"]') : null;
     if (!overCard || overCard.dataset.id === dragId) return;
     const r = overCard.getBoundingClientRect();
     const after = x > r.left + r.width / 2;
@@ -2429,7 +2436,7 @@
     const isAdd = mode === 'add';
     $('drawerTitle').textContent = isAdd ? '添加客户端' : ('编辑客户端 · ' + client.name + (remoteNode ? '（' + remoteNode.name + '）' : ''));
     $('drawerSubTitle').textContent = isAdd ? '填写后立即写入 Xray 配置并生效'
-      : (remoteNode ? '通过主控下发到从端执行，保存/操作需要等待从端回报' : '保存后立即应用到 Xray 配置与订阅链接');
+      : (remoteNode ? '通过主控下发到从端执行，保存/操作需要等待从端回报' : '保存后立即应用到 Xray 配置');
     const av = $('drawerAvatar');
     if (isAdd) {
       av.className = 'avatar av-violet';
@@ -2450,6 +2457,7 @@
       $('cliInbound').disabled = false;
       $('cliAlias').value = remoteNode ? remoteNode.name : lineNameLocal();
       $('cliGroup').value = '';
+      $('cliGroup').disabled = false;
       $('cliDays').value = '0';
       $('cliQuota').value = '0';
       $('cliResetPeriod').value = '';
@@ -2459,9 +2467,7 @@
       $('cliQuotaHint').textContent = '0 = 不限流量';
       $('cliResetHint').textContent = '开启后按周期自动清零已用流量，保留历史图表。';
       $('cliBoundNote').hidden = true;
-      $('drawerSubSection').hidden = true;
       $('drawerActionsSection').hidden = true;
-      $('drawerSecuritySection').hidden = true;
       $('cliDelete').hidden = true;
       $('cliSave').textContent = '添加客户端';
       drawerInitial = { days: '0', quota: '0', resetPeriod: '' };
@@ -2470,7 +2476,7 @@
       const srvNow = remoteNode ? ((nodesData && nodesData.server_time) || state.server_time) : state.server_time;
       $('cliName').value = c.name || '';
       $('cliAlias').value = remoteNode ? remoteNode.name : lineNameLocal();
-      $('cliGroup').value = c.group_name || '';
+      $('cliGroup').value = c.group_effective || c.group_name || '';
       $('cliInbound').value = c.inbound || '';
       const days = c.expire_at ? Math.max(1, Math.round((c.expire_at - srvNow) / 86400)) : 0;
       const quota = c.quota_bytes > 0 ? +(c.quota_bytes / GI).toFixed(2) : 0;
@@ -2496,7 +2502,7 @@
         note.hidden = false;
         note.className = 'bound-note' + (remoteNode ? ' warn' : '');
         note.textContent = '该客户端已关联订阅「' + boundName + '」' + (remoteNode ? '（位于从端线路「' + remoteNode.name + '」）' : '') +
-          '：名称、绑定入站、删除与重置凭据已锁定，请先在订阅管理中移除该线路。' + (remoteNode ? '其他配置会通过主控远程下发到从端。' : '');
+          '：名称、绑定入站、订阅分组名与删除已锁定，分组名统一继承订阅，删除线路或重置订阅地址与各线路 UUID 请在订阅管理中操作。' + (remoteNode ? '其他配置会通过主控远程下发到从端。' : '');
       } else if (remoteNode) {
         note.hidden = false;
         note.className = 'bound-note warn';
@@ -2506,16 +2512,12 @@
       }
       $('cliName').disabled = !!boundName;
       $('cliInbound').disabled = !!boundName;
-      $('drawerSubUrl').textContent = c.sub_url || '';
-      $('drawerSubUrl').title = c.sub_url || '';
-      $('drawerSubSection').hidden = !!remoteNode;
+      $('cliGroup').disabled = !!boundName;
       $('drawerActionsSection').hidden = false;
-      $('drawerSecuritySection').hidden = !!remoteNode || !!boundName;
       $('cliDelete').hidden = !!boundName;
       $('cliSave').textContent = '保存更改';
       const hasExpiry = !!c.expire_at;
       $('btnResetUsage').disabled = false;
-      $('btnRotateCred').disabled = false;
       $('btnRenew7').disabled = !hasExpiry;
       $('btnRenew30').disabled = !hasExpiry;
       $('btnRenew7').title = hasExpiry ? '' : '永久有效客户端无需续期';
@@ -2608,6 +2610,7 @@
       nodesData = await api('/api/nodes');
       if (currentView === 'nodes') renderNodes();
       else if (currentView === 'subscriptions') renderSubscriptions();
+      else if (currentView === 'clients') renderClients();
     } catch (e) {
       if (e.status === 401) { showLogin(); return; }
       if (showErr) toast(e.message, true);
@@ -2633,35 +2636,16 @@
     }
   }
 
-  function renderLocalLineCard() {
-    const box = $('localLineCard');
-    if (!box || !state) return;
-    const s = state.settings || {};
-    const clients = state.clients || [];
-    const inbounds = (state.inbounds || []).map(i =>
-      '<span class="tag ' + (i.protocol === 'vless' ? 'violet' : '') + '">' + esc(i.name) + ' · ' + (i.public_port || i.port) + '</span>').join('') || '<span class="dim">无</span>';
-    const subs = ((subsData && subsData.subscriptions) || []).filter(sub => (sub.lines || []).some(l => l.line_id === 'local'));
-    box.innerHTML =
-      '<div class="nc-head">' +
-        '<div class="nc-icon local">' + ICON_SERVER + '</div>' +
-        '<div style="min-width:0"><div class="nc-name">' + esc(lineNameLocal()) + '</div>' +
-        '<div class="nc-sub">' + esc(s.node_host_effective || s.public_host || '') + ' · 主控本机线路</div></div>' +
-        '<div class="nc-side"><span class="status ok cc-status"><span class="dot"></span>本机直连</span></div>' +
-      '</div>' +
-      '<div class="cc-tags"><span class="tag violet">主控面板所在 VPS</span>' + inbounds + '</div>' +
-      '<div class="kv-line" style="border-top:0;padding-top:0"><span>本机线路名称</span><b>' + esc(lineNameLocal()) +
-        ' <button class="link-btn" data-node-act="edit-settings">修改</button></b></div>' +
-      '<div class="kv-line"><span>客户端</span><b>' + clients.length + ' 个 <span class="dim" style="font-weight:400">· 关联订阅 ' + subs.length + ' 个</span></b></div>' +
-      '<div class="kv-line"><span>管理方式</span><b>直连本地面板，无需从端 agent</b></div>';
-  }
-
   function renderNodeCard(n, now) {
-    const st = nodeStatusMeta(n);
+    const isLocal = !!n.local;
+    const st = isLocal ? { text: '本机直连', cls: 'ok' } : nodeStatusMeta(n);
     const clients = n.clients || [];
     const inbounds = (n.inbounds || []).map(i =>
       '<span class="tag ' + (i.protocol === 'vless' ? 'violet' : '') + '">' + esc(i.name) + ' · ' + (i.public_port || i.port) + '</span>').join('');
-    const iconCls = n.conflict ? 'conflict' : (n.status === 'offline' || n.status === 'pending' ? 'off' : '');
-    const xray = n.xray || {};
+    const iconCls = isLocal ? 'local' : (n.conflict ? 'conflict' : (n.status === 'offline' || n.status === 'pending' ? 'off' : ''));
+    const xray = isLocal ? ((state && state.xray) || {}) : (n.xray || {});
+    const host = n.node_host_effective || n.node_host || '';
+    const lineId = isLocal ? 'local' : n.id;
     const clientRows = clients.map(c => {
       const cs = statusOf(c);
       const exp = c.expire_at ? fmtExpireInfo(c.expire_at, now).html : '<span class="muted">永久</span>';
@@ -2674,15 +2658,15 @@
         '<td style="font-size:11px">' + exp + '</td>' +
         '<td>' + (c.subscription_name ? '<span class="tag green">' + esc(c.subscription_name) + '</span>' : '<span class="dim">未关联</span>') + '</td>' +
         '<td><div class="row" style="gap:4px;flex-wrap:nowrap">' +
-          '<button class="mini-act" type="button" data-node-act="client-edit" data-node-id="' + esc(n.id) + '" data-client-id="' + esc(c.id) + '">编辑</button>' +
-          '<button class="mini-act" type="button" data-node-act="client-toggle" data-node-id="' + esc(n.id) + '" data-client-id="' + esc(c.id) + '">' + (c.enable ? '停用' : '启用') + '</button>' +
+          '<button class="mini-act" type="button" data-node-act="client-edit" data-node-id="' + esc(lineId) + '" data-client-id="' + esc(c.id) + '">编辑</button>' +
+          '<button class="mini-act" type="button" data-node-act="client-toggle" data-node-id="' + esc(lineId) + '" data-client-id="' + esc(c.id) + '">' + (c.enable ? '停用' : '启用') + '</button>' +
         '</div></td>' +
       '</tr>';
     }).join('');
     const pendingDeletes = (n.pending_deletes || []).map(pd =>
       '<span class="tag amber" title="待节点上线后自动删除">' + esc(pd.client_name || pd.client_id) + '</span>').join('');
     let conflictHtml = '';
-    if (n.conflict) {
+    if (!isLocal && n.conflict) {
       const live = (n.live_report && n.live_report.clients) || [];
       const mNames = new Set(clients.map(c => c.name));
       const lNames = new Set(live.map(c => c.name));
@@ -2705,32 +2689,44 @@
           '</div>' +
         '</div>';
     }
-    const joinExpired = !n.join_token;
     const nodeActions = [];
-    if (n.status === 'pending') {
-      if (!joinExpired) nodeActions.push('<button type="button" class="btn sm grad" data-node-act="view-token" data-node-id="' + esc(n.id) + '">查看加入方式</button>');
-      nodeActions.push('<button type="button" class="btn sm" data-node-act="regen-token" data-node-id="' + esc(n.id) + '">' + (joinExpired ? '生成加入令牌' : '重新生成令牌') + '</button>');
+    if (!isLocal) {
+      const joinExpired = !n.join_token;
+      if (n.status === 'pending') {
+        if (!joinExpired) nodeActions.push('<button type="button" class="btn sm grad" data-node-act="view-token" data-node-id="' + esc(n.id) + '">查看加入方式</button>');
+        nodeActions.push('<button type="button" class="btn sm" data-node-act="regen-token" data-node-id="' + esc(n.id) + '">' + (joinExpired ? '生成加入令牌' : '重新生成令牌') + '</button>');
+      }
     }
-    nodeActions.push('<button type="button" class="btn sm" data-node-act="edit" data-node-id="' + esc(n.id) + '">修改</button>');
-    const errorHtml = (n.last_error && !n.conflict) ? '<div class="form-err" style="margin-top:8px">' + esc(n.last_error) + '</div>' : '';
+    nodeActions.push('<button type="button" class="btn sm" data-node-act="edit" data-node-id="' + esc(lineId) + '">修改</button>');
+    const errorHtml = (!isLocal && n.last_error && !n.conflict) ? '<div class="form-err" style="margin-top:8px">' + esc(n.last_error) + '</div>' : '';
+    const subText = isLocal
+      ? esc(host || '本机') + ' · 主控本机线路'
+      : esc(n.hostname || '等待从端首次上报') + (host ? ' · ' + esc(host) : '');
+    const heartLine = isLocal
+      ? '<div class="kv-line"><span>最后心跳</span><b>本机直连</b></div>'
+      : '<div class="kv-line"><span>最后心跳</span><b title="' + esc(n.last_seen ? fmtDateTime(n.last_seen) : '') + '">' + esc(fmtAgo(n.last_seen, now)) + '</b></div>';
+    const xrayLine = isLocal
+      ? '<div class="kv-line"><span>Xray 状态</span><b>' + (xray.running ? '运行中' + (xray.version ? ' · ' + esc(xray.version) : '') : '未运行') + '</b></div>'
+      : '<div class="kv-line"><span>Xray 状态</span><b>' + (n.joined_at ? (xray.running ? '运行中' + (xray.version ? ' · ' + esc(xray.version) : '') : '未运行') : '<span class="dim">等待加入</span>') + '</b></div>';
+    const metaLine = isLocal
+      ? '<div class="kv-line"><span>管理方式</span><b>本地面板直连 · 无需从端 agent</b></div>'
+      : '<div class="kv-line"><span>从端版本 / 加入时间</span><b>' + esc(n.agent_version || '—') + ' · ' + (n.joined_at ? esc(fmtDateTime(n.joined_at)) : '未加入') + '</b></div>';
 
-    return '<article class="node-card' + (n.conflict ? ' conflict' : '') + '" data-node-id="' + esc(n.id) + '">' +
+    return '<article class="node-card' + (!isLocal && n.conflict ? ' conflict' : '') + '" data-node-id="' + esc(lineId) + '">' +
       '<div class="nc-head">' +
         '<div class="nc-icon ' + iconCls + '">' + ICON_SERVER + '</div>' +
         '<div style="min-width:0"><div class="nc-name">' + esc(n.name) + '</div>' +
-        '<div class="nc-sub">' + esc(n.hostname || '等待从端首次上报') + (n.node_host_effective || n.node_host ? ' · ' + esc(n.node_host_effective || n.node_host) : '') + '</div></div>' +
-        '<div class="nc-side"><span class="status ' + st.cls + ' cc-status"><span class="dot"></span>' + st.text + '</span></div>' +
+        '<div class="nc-sub">' + subText + '</div></div>' +
+        '<div class="nc-side"><span class="tag ' + (isLocal ? 'violet' : '') + '">' + (isLocal ? '主控' : '从端') + '</span><span class="status ' + st.cls + ' cc-status"><span class="dot"></span>' + st.text + '</span></div>' +
       '</div>' +
       '<div class="cc-tags">' +
         (clients.length ? '<span class="tag">' + clients.length + ' 个客户端</span>' : '<span class="tag">暂无客户端</span>') +
-        (n.has_bootstrap ? '<span class="tag violet">主控生成初始入站</span>' : '') +
-        (n.pending_command ? '<span class="tag amber" title="等待从端执行并回报">正在下发命令</span>' : '') +
+        (isLocal ? '<span class="tag violet">主控面板所在 VPS</span>' : (n.has_bootstrap ? '<span class="tag violet">主控生成初始入站</span>' : '')) +
+        (!isLocal && n.pending_command ? '<span class="tag amber" title="等待从端执行并回报">正在下发命令</span>' : '') +
         inbounds +
       '</div>' +
-      '<div class="kv-line" style="border-top:0;padding-top:0"><span>线路地址</span><b>' + esc(n.node_host_effective || n.node_host || '未设置（使用上报地址）') + '</b></div>' +
-      '<div class="kv-line"><span>最后心跳</span><b title="' + esc(n.last_seen ? fmtDateTime(n.last_seen) : '') + '">' + esc(fmtAgo(n.last_seen, now)) + '</b></div>' +
-      '<div class="kv-line"><span>Xray 状态</span><b>' + (n.joined_at ? (xray.running ? '运行中' + (xray.version ? ' · ' + esc(xray.version) : '') : '未运行') : '<span class="dim">等待加入</span>') + '</b></div>' +
-      '<div class="kv-line"><span>从端版本 / 加入时间</span><b>' + esc(n.agent_version || '—') + ' · ' + (n.joined_at ? esc(fmtDateTime(n.joined_at)) : '未加入') + '</b></div>' +
+      '<div class="kv-line" style="border-top:0;padding-top:0"><span>线路地址</span><b>' + esc(host || (isLocal ? '未设置（使用公网 IP）' : '未设置（使用上报地址）')) + '</b></div>' +
+      heartLine + xrayLine + metaLine +
       (pendingDeletes ? '<div class="kv-line"><span>待上线删除</span><b>' + pendingDeletes + '</b></div>' : '') +
       errorHtml + conflictHtml +
       '<div class="nc-section">' +
@@ -2740,13 +2736,12 @@
           : '<div class="dim small">暂无客户端；在订阅管理中勾选本线路会自动创建同名客户端（或在订阅中绑定已有同名客户端）。</div>') +
       '</div>' +
       '<div class="nc-actions">' + nodeActions.join('') + '<span class="spacer"></span>' +
-        '<button type="button" class="btn sm danger" data-node-act="delete" data-node-id="' + esc(n.id) + '">删除线路</button>' +
+        (isLocal ? '' : '<button type="button" class="btn sm danger" data-node-act="delete" data-node-id="' + esc(n.id) + '">删除线路</button>') +
       '</div>' +
     '</article>';
   }
 
   function renderNodes() {
-    renderLocalLineCard();
     const grid = $('nodeGrid');
     const empty = $('nodesEmpty');
     if (!grid) return;
@@ -2756,14 +2751,22 @@
     const conflicts = nodes.filter(n => n.conflict).length;
     $('nodesPill').textContent = nodesLoading && !nodesData
       ? '加载中…'
-      : ('主控 · ' + (nodes.length + 1) + ' 条线路 · 在线 ' + online + (conflicts ? ' · 冲突 ' + conflicts : ''));
+      : ('主控 · ' + (nodes.length + 1) + ' 条线路 · 在线 ' + (online + 1) + (conflicts ? ' · 冲突 ' + conflicts : ''));
     $('nodesPillPulse').className = 'pulse' + (conflicts ? ' bad' : '');
     if (!nodesData && nodesLoading) {
       grid.innerHTML = '<div class="panel empty-state" style="grid-column:1/-1">正在加载线路列表…</div>';
       empty.hidden = true;
       return;
     }
-    grid.innerHTML = nodes.map(n => renderNodeCard(n, now)).join('');
+    if (!state) return;
+    const s = state.settings || {};
+    const local = {
+      id: 'local', local: true, name: lineNameLocal(),
+      node_host: s.node_host || '', node_host_effective: s.node_host_effective || s.public_host || '',
+      online: true, conflict: false, status: 'online',
+      clients: state.clients || [], inbounds: state.inbounds || [], xray: state.xray || {}
+    };
+    grid.innerHTML = renderNodeCard(local, now) + nodes.map(n => renderNodeCard(n, now)).join('');
     empty.hidden = nodes.length > 0;
   }
 
@@ -2782,10 +2785,12 @@
     nodeModalMode = mode;
     nodeModalNodeId = node ? node.id : null;
     const isEdit = mode === 'edit';
-    $('nodeModalTitle').textContent = isEdit ? ('修改线路 · ' + node.name) : '新建线路';
+    const isLocal = !!(node && (node.local || node.id === 'local'));
+    $('nodeModalTitle').textContent = isEdit ? ('修改线路 · ' + (isLocal ? '本机线路' : node.name)) : '新建线路';
     $('nodeName').value = isEdit ? (node.name || '') : '';
     $('nodeHost').value = isEdit ? (node.node_host || '') : '';
     $('nodeBootstrapSection').hidden = isEdit;
+    $('nodeHost').placeholder = isEdit && isLocal ? '例如 panel.example.com（留空 = 使用公网 IP）' : '例如 node.example.com（留空 = 使用该 VPS 上报的公网 IP）';
     $('nodeBootstrapCheck').checked = true;
     $('nodePort').value = '443';
     $('nodeSni').value = '';
@@ -2801,8 +2806,9 @@
     err.textContent = '';
     const name = $('nodeName').value.trim();
     const host = $('nodeHost').value.trim();
-    if (!name) { err.textContent = '请输入线路名称'; $('nodeName').focus(); return; }
-    if (name === 'local' || name === '本机') { err.textContent = '线路名称不能使用保留名 local / 本机'; $('nodeName').focus(); return; }
+    const isLocalEdit = nodeModalMode === 'edit' && nodeModalNodeId === 'local';
+    if (!isLocalEdit && !name) { err.textContent = '请输入线路名称'; $('nodeName').focus(); return; }
+    if (!isLocalEdit && (name === 'local' || name === '本机')) { err.textContent = '线路名称不能使用保留名 local / 本机'; $('nodeName').focus(); return; }
     if (host && !/^[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$/.test(host)) { err.textContent = '线路地址需为纯域名或 IP，不带 http://、端口和路径'; $('nodeHost').focus(); return; }
     const btn = $('nodeSave');
     btn.disabled = true;
@@ -2810,10 +2816,10 @@
       if (nodeModalMode === 'edit') {
         await api('/api/nodes/' + encodeURIComponent(nodeModalNodeId) + '/update', { method: 'POST', body: JSON.stringify({ name: name, node_host: host }) });
         closeNodeModal();
-        toast('线路已保存');
-        await loadNodes(false);
-        if (subsData) await loadSubscriptions(false);
+        toast(isLocalEdit ? '本机线路已保存' : '线路已保存');
         await refresh();
+        if (nodesData) await loadNodes(false);
+        if (subsData) await loadSubscriptions(false);
       } else {
         const bootstrap = $('nodeBootstrapCheck').checked;
         let port = 443, sni = '';
@@ -2865,11 +2871,19 @@
   }
 
   async function handleNodeAction(act, btn) {
-    if (act === 'edit-settings') { switchView('clients'); return; }
     const owner = btn.closest('[data-node-id]');
     const id = btn.dataset.nodeId || (owner ? owner.dataset.nodeId : '') || '';
-    const node = findNode(id);
+    let node = findNode(id);
+    const isLocal = id === 'local';
+    if (isLocal && state) {
+      const s = state.settings || {};
+      node = {
+        id: 'local', local: true, name: lineNameLocal(),
+        node_host: s.node_host || '', clients: state.clients || []
+      };
+    }
     if (!node) return;
+    if (isLocal && (act === 'view-token' || act === 'regen-token' || act === 'delete' || act === 'resolve-remote' || act === 'resolve-master')) return;
     if (act === 'view-token') {
       if (!node.join_token) { toast('加入令牌已过期，请重新生成', true); return; }
       openJoinModal(node, node.join_token, node.join_expires_at);
@@ -2931,21 +2945,29 @@
     }
     if (act === 'client-edit') {
       const cid = btn.dataset.clientId;
-      const c = findNodeClient(node, cid);
-      if (c) openDrawer('edit', c, null, node.id);
+      const c = isLocal ? (state.clients || []).find(x => x.id === cid) : findNodeClient(node, cid);
+      if (c) openDrawer('edit', c, null, isLocal ? undefined : node.id);
       return;
     }
     if (act === 'client-toggle') {
       const cid = btn.dataset.clientId;
-      const c = findNodeClient(node, cid);
+      const c = isLocal ? (state.clients || []).find(x => x.id === cid) : findNodeClient(node, cid);
       if (!c) return;
       btn.disabled = true;
       try {
-        const res = await api('/api/nodes/' + encodeURIComponent(node.id) + '/clients/' + encodeURIComponent(c.id) + '/update', {
-          method: 'POST', body: JSON.stringify({ enable: !c.enable })
-        });
-        toast(res.pending ? '已下发' + (c.enable ? '停用' : '启用') + '命令，等待从端上线后执行' : (c.enable ? '已停用' : '已启用'));
-        await loadNodes(false);
+        if (isLocal) {
+          await api('/api/clients/' + encodeURIComponent(c.id) + '/update', {
+            method: 'POST', body: JSON.stringify({ enable: !c.enable })
+          });
+          toast(c.enable ? '已停用' : '已启用');
+          await refresh();
+        } else {
+          const res = await api('/api/nodes/' + encodeURIComponent(node.id) + '/clients/' + encodeURIComponent(c.id) + '/update', {
+            method: 'POST', body: JSON.stringify({ enable: !c.enable })
+          });
+          toast(res.pending ? '已下发' + (c.enable ? '停用' : '启用') + '命令，等待从端上线后执行' : (c.enable ? '已停用' : '已启用'));
+          await loadNodes(false);
+        }
       } catch (e) {
         if (e.status === 401) showLogin(); else toast(e.message, true);
         btn.disabled = false;
@@ -3010,20 +3032,37 @@
         urlRow('Clash', 'clash', sub.sub_url_clash) +
         urlRow('JSON', 'json', sub.sub_url_json) +
       '</div>' +
-      '<div class="sub-links"><span>默认 Base64（v2rayN / v2rayNG），聚合订阅不写统一流量头；各线路客户端流量和到期独立管理。</span></div>' +
+      '<div class="sub-links"><span>默认 Base64（v2rayN / v2rayNG），聚合订阅不写统一流量头；各线路客户端流量和到期独立管理，分组名统一继承此订阅分组。</span></div>' +
       '<div class="nc-actions">' +
         '<button type="button" class="btn sm" data-sub-act="edit" data-sub-id="' + esc(sub.id) + '">编辑订阅</button>' +
         '<button type="button" class="btn sm" data-sub-act="qr" data-sub-id="' + esc(sub.id) + '">临时二维码</button>' +
+        '<button type="button" class="btn sm" data-sub-act="rotate" data-sub-id="' + esc(sub.id) + '">重置订阅与 UUID</button>' +
         '<span class="spacer"></span>' +
         '<button type="button" class="btn sm danger" data-sub-act="delete" data-sub-id="' + esc(sub.id) + '">删除订阅</button>' +
       '</div>' +
     '</article>';
   }
 
+  function renderSubSettings() {
+    if (!state || !state.settings) return;
+    const s = state.settings;
+    if (!subBaseDirty) $('subBaseInput').value = s.sub_public_base || '';
+    $('subPathTip').textContent = s.sub_path || '/sub/';
+    $('subBaseEffective').textContent = '当前生效的订阅前缀：' + s.sub_base;
+    if (!defaultGroupDirty) $('defaultGroupInput').value = s.default_group_name || '';
+    $('defaultGroupEffective').textContent = s.default_group_name
+      ? ('当前默认分组：' + s.default_group_name + '（仅未绑定订阅的客户端使用）')
+      : '当前未设置默认分组：未绑定订阅且未单独设置分组名的客户端使用各自的客户端名称';
+    const defaultGroupTag = $('defaultGroupTag');
+    defaultGroupTag.textContent = s.default_group_name ? '已设置' : '未设置';
+    defaultGroupTag.className = 'tag ' + (s.default_group_name ? 'green' : 'amber');
+  }
+
   function renderSubscriptions() {
     const grid = $('subGrid');
     const empty = $('subsEmpty');
     if (!grid) return;
+    renderSubSettings();
     const subs = (subsData && subsData.subscriptions) || [];
     const now = (subsData && subsData.server_time) || (state && state.server_time) || Math.floor(Date.now() / 1000);
     $('subsPill').textContent = subsLoading && !subsData
@@ -3142,7 +3181,7 @@
     const name = $('subName').value.trim();
     const group = $('subGroup').value.trim();
     const note = $('subNote').value.trim();
-    if (!/^[A-Za-z0-9_.-]{1,32}$/.test(name)) { err.textContent = '订阅名称只能包含字母、数字、下划线、点、连字符，最长 32 字符'; $('subName').focus(); return; }
+    if (!validClientNameText(name)) { err.textContent = '订阅名称只能包含中英文、数字、下划线、点、连字符，最长 32 个字符'; $('subName').focus(); return; }
     const lines = [...$('subLinesList').querySelectorAll('input[type=checkbox]:checked')].map(cb => cb.value);
     if (!lines.length) { err.textContent = '至少选择一条线路'; return; }
     const days = Number($('subDays').value), quota = Number($('subQuota').value);
@@ -3199,6 +3238,27 @@
     }
     if (act === 'qr') { showQR('sub', sub); return; }
     if (act === 'edit') { openSubModal('edit', sub); return; }
+    if (act === 'rotate') {
+      const lines = sub.lines || [];
+      const lineDesc = lines.length ? lines.map(l => '· ' + (l.line_name || l.line_id)).join('\n') : '（无关联线路）';
+      if (!(await confirmDialog({
+        title: '重置订阅与线路 UUID',
+        message: '确定重置订阅「' + sub.name + '」吗？\n\n会同时执行：\n• 重新生成聚合订阅地址，旧订阅链接立即失效\n• 重新生成以下线路客户端的 UUID，已导入 v2rayN / v2rayNG / Clash / 小火箭的配置全部失效\n' + lineDesc + '\n\n各线路客户端的已用流量、配额、到期时间与启用状态保持不变；在线客户端会短暂重连。所有从端线路必须在线，否则会拒绝执行。\n\n此操作不可恢复，需要把新的订阅地址重新发给使用者。',
+        confirmText: '确认重置'
+      }))) return;
+      btn.disabled = true;
+      try {
+        const res = await api('/api/subscriptions/' + encodeURIComponent(sid) + '/rotate', { method: 'POST', body: '{}' });
+        toast(res.pending ? '订阅与已在线线路的 UUID 已重置；其余线路将在上线后生效' : '订阅地址与各线路 UUID 已重置，旧链接和旧配置已失效');
+      } catch (e) {
+        if (e.status === 401) { showLogin(); return; }
+        toast(e.message || '重置失败', true);
+      } finally {
+        btn.disabled = false;
+        await Promise.all([loadNodes(false), loadSubscriptions(false), refresh()]);
+      }
+      return;
+    }
     if (act === 'delete') {
       const lines = sub.lines || [];
       if (!(await confirmDialog({
@@ -3766,15 +3826,7 @@
       subBaseDirty = false;
       toast('已保存，当前订阅前缀: ' + r.sub_base);
       await refresh();
-    } catch (e) { toast(e.message, true); }
-  });
-  $('nodeHostInput').addEventListener('input', () => { nodeHostDirty = true; });
-  $('btnSaveNodeHost').addEventListener('click', async () => {
-    try {
-      const r = await api('/api/settings', { method: 'POST', body: JSON.stringify({ node_host: $('nodeHostInput').value.trim() }) });
-      nodeHostDirty = false;
-      toast('已保存，当前线路地址: ' + r.node_host_effective);
-      await refresh();
+      if (subsData) await loadSubscriptions(false);
     } catch (e) { toast(e.message, true); }
   });
   $('defaultGroupInput').addEventListener('input', () => { defaultGroupDirty = true; });
@@ -3784,17 +3836,7 @@
       defaultGroupDirty = false;
       toast(r.default_group_name ? ('已保存，默认分组: ' + r.default_group_name) : '已清空默认分组');
       await refresh();
-    } catch (e) { toast(e.message, true); }
-  });
-  $('lineNameInput').addEventListener('input', () => { lineNameDirty = true; });
-  $('btnSaveLineName').addEventListener('click', async () => {
-    try {
-      const r = await api('/api/settings', { method: 'POST', body: JSON.stringify({ line_name: $('lineNameInput').value.trim() }) });
-      lineNameDirty = false;
-      toast('已保存，本机线路名称: ' + (r.line_name || '本机'));
-      await refresh();
       if (nodesData) await loadNodes(false);
-      if (subsData) await loadSubscriptions(false);
     } catch (e) { toast(e.message, true); }
   });
 
@@ -3808,10 +3850,6 @@
   $('nodeCancel').addEventListener('click', closeNodeModal);
   $('nodeSave').addEventListener('click', saveNodeModal);
   $('nodeBootstrapCheck').addEventListener('change', syncNodeBootstrapFields);
-  $('localLineCard').addEventListener('click', (ev) => {
-    const b = ev.target.closest('[data-node-act]');
-    if (b) handleNodeAction(b.dataset.nodeAct, b);
-  });
   $('nodeGrid').addEventListener('click', (ev) => {
     const b = ev.target.closest('[data-node-act]');
     if (b) handleNodeAction(b.dataset.nodeAct, b);
@@ -3856,22 +3894,36 @@
   // 客户端配置：卡片操作
   $('clientGrid').addEventListener('click', async (ev) => {
     const btn = ev.target.closest('[data-act]');
-    if (!btn || !state) return;
+    if (!btn) return;
     const id = btn.dataset.id, act = btn.dataset.act;
-    const c = state.clients.find(x => x.id === id);
+    const card = btn.closest('.client-card');
+    const nodeId = (card && card.dataset.nodeId) || '';
+    let c, remoteNode = null;
+    if (nodeId) {
+      remoteNode = findNode(nodeId);
+      c = remoteNode && (remoteNode.clients || []).find(x => x.id === id);
+    } else if (state) {
+      c = state.clients.find(x => x.id === id);
+    }
     if (!c) return;
-    if (act === 'copy') { await copyText(c.sub_url); toast('订阅链接已复制'); return; }
-    if (act === 'qr') { showQR('client', c); return; }
-    if (act === 'menu') { openClientMenu(btn, c); return; }
+    if (act === 'menu') { if (!nodeId) openClientMenu(btn, c); return; }
     if (act === 'drag') return;
-    if (act === 'edit') { openDrawer('edit', c, null); return; }
-    if (act === 'group') { openDrawer('edit', c, 'cliGroup'); return; }
+    if (act === 'edit') { openDrawer('edit', c, null, nodeId || undefined); return; }
+    if (act === 'group') { openDrawer('edit', c, 'cliGroup', nodeId || undefined); return; }
     if (act === 'toggle') {
       btn.disabled = true;
       try {
-        await api('/api/clients/' + c.id + '/update', { method: 'POST', body: JSON.stringify({ enable: !c.enable }) });
-        toast(c.enable ? '已停用' : '已启用');
-        await refresh();
+        if (nodeId) {
+          await api('/api/nodes/' + encodeURIComponent(nodeId) + '/clients/' + encodeURIComponent(c.id) + '/update', {
+            method: 'POST', body: JSON.stringify({ enable: !c.enable })
+          });
+          toast(c.enable ? '已停用' : '已启用');
+          await loadNodes(false);
+        } else {
+          await api('/api/clients/' + c.id + '/update', { method: 'POST', body: JSON.stringify({ enable: !c.enable }) });
+          toast(c.enable ? '已停用' : '已启用');
+          await refresh();
+        }
       } catch (e) {
         if (e.status === 401) showLogin(); else toast(e.message, true);
         btn.disabled = false;
@@ -3883,7 +3935,7 @@
     const h = ev.target.closest('.drag-handle');
     if (!h) return;
     const card = h.closest('.client-card');
-    if (!card) return;
+    if (!card || card.dataset.lineType !== 'local') return;
     ev.preventDefault();
     dragId = card.dataset.id;
     dragPointerId = ev.pointerId;
@@ -3942,16 +3994,6 @@
   $('drawerClose').addEventListener('click', closeDrawer);
   $('drawerScrim').addEventListener('click', closeDrawer);
   $('cliCancel').addEventListener('click', closeDrawer);
-  $('drawerCopySub').addEventListener('click', async () => {
-    const c = drawerClient();
-    if (!c) return;
-    await copyText(c.sub_url);
-    toast('订阅链接已复制');
-  });
-  $('drawerQrBtn').addEventListener('click', () => {
-    const c = drawerClient();
-    if (c) showQR('client', c);
-  });
   $('cliSave').addEventListener('click', async () => {
     const err = $('cliErr');
     err.textContent = '';
@@ -3962,7 +4004,7 @@
     const daysStr = $('cliDays').value.trim();
     const quotaStr = $('cliQuota').value.trim();
     const resetPeriod = $('cliResetPeriod').value;
-    if (!/^[A-Za-z0-9_.-]{1,32}$/.test(name)) { err.textContent = '名称只能包含字母、数字、下划线、点、连字符，最长 32 字符'; $('cliName').focus(); return; }
+    if (!validClientNameText(name)) { err.textContent = '名称只能包含中英文、数字、下划线、点、连字符，最长 32 个字符'; $('cliName').focus(); return; }
     if (group.length > 40) { err.textContent = '分组名最长 40 个字符'; return; }
     if (!inbound) { err.textContent = '请选择绑定入站'; return; }
     const days = Number(daysStr), quota = Number(quotaStr);
@@ -3981,7 +4023,7 @@
         if (!c) { closeDrawer(); return; }
         const payload = {};
         if (name !== c.name) payload.name = name;
-        if (group !== (c.group_name || '')) payload.group_name = group;
+        if (!$('cliGroup').disabled && group !== (c.group_effective || c.group_name || '')) payload.group_name = group;
         if (inbound !== c.inbound) payload.inbound = inbound;
         if (note !== (c.note || '')) payload.note = note;
         if (daysStr !== drawerInitial.days) payload.expire_days = days;
@@ -4094,27 +4136,6 @@
   }
   $('btnRenew7').addEventListener('click', () => renewClient(7));
   $('btnRenew30').addEventListener('click', () => renewClient(30));
-
-  $('btnRotateCred').addEventListener('click', async () => {
-    const c = drawerClient();
-    if (!c) return;
-    if (drawerNodeId) { toast('从端线路未开放订阅端口，不支持单独重置订阅凭据', true); return; }
-    if (c.subscription_name) { toast('客户端已关联订阅「' + c.subscription_name + '」，请先在订阅管理中移除该线路', true); return; }
-    if (!(await confirmDialog({ title: '重置客户端凭据', message: '确定重置客户端「' + c.name + '」的凭据吗？\n\n这会重新生成 UUID 和订阅 token：\n• 旧订阅链接立即失效\n• 已导入 v2rayN / Clash 等客户端的配置立即失效\n• 客户端活跃时 Xray 会短暂重载\n\n此操作不可恢复，需要把新链接重新发给对方。', confirmText: '确认重置凭据' }))) return;
-    const btn = $('btnRotateCred');
-    btn.disabled = true;
-    try {
-      await api('/api/clients/' + encodeURIComponent(c.id) + '/rotate', { method: 'POST', body: '{}' });
-      toast('凭据已重置，旧链接和旧配置已失效');
-      closeDrawer();
-      await refresh();
-    } catch (e) {
-      if (e.status === 401) showLogin();
-      else { $('cliErr').textContent = e.message || '重置凭据失败'; toast(e.message || '重置凭据失败', true); }
-    } finally {
-      btn.disabled = false;
-    }
-  });
 
   // ================= 备份 / 恢复 / 配置快照 =================
   function renderSnapshots(list) {

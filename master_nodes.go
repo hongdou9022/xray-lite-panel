@@ -287,6 +287,7 @@ func (p *Panel) applyReportCacheLocked(n *Node, report *NodeReport) {
 		}
 		if sub := p.findSubscriptionByClientLocked(n.ID, cp.ID); sub != nil {
 			cp.SubscriptionName = sub.Name
+			cp.GroupName = subscriptionEffectiveGroup(sub)
 		}
 		next = append(next, &cp)
 	}
@@ -420,7 +421,7 @@ func reconcileRemoteSubscriptionsLocked(p *Panel, n *Node, report *NodeReport) {
 			byName[c.Name] = c
 		}
 	}
-	bound := map[string]string{} // client ID -> subscription name
+	bound := map[string]*Subscription{}
 	for _, sub := range p.State.Federation.Subscriptions {
 		if sub == nil {
 			continue
@@ -444,7 +445,7 @@ func reconcileRemoteSubscriptionsLocked(p *Panel, n *Node, report *NodeReport) {
 			}
 			ln.ClientID = c.ID
 			ln.ClientName = c.Name
-			bound[c.ID] = sub.Name
+			bound[c.ID] = sub
 			kept = append(kept, ln)
 		}
 		sub.Lines = kept
@@ -454,8 +455,9 @@ func reconcileRemoteSubscriptionsLocked(p *Panel, n *Node, report *NodeReport) {
 		if c == nil {
 			continue
 		}
-		if name := bound[c.ID]; name != "" {
-			c.SubscriptionName = name
+		if sub := bound[c.ID]; sub != nil {
+			c.SubscriptionName = sub.Name
+			c.GroupName = subscriptionEffectiveGroup(sub)
 		} else {
 			c.SubscriptionName = ""
 		}
@@ -516,7 +518,15 @@ func (p *Panel) nodeViewLocked(n *Node, now int64) map[string]any {
 			"enable": c.Enable, "status": c.Status(now),
 			"expire_at": c.ExpireAt, "quota_bytes": c.QuotaBytes,
 			"used_up": c.UsedUp, "used_down": c.UsedDown, "used_total": c.UsedUp + c.UsedDown,
-			"group_name": c.GroupName, "alias": "", "alias_effective": n.Name,
+			"group_name": c.GroupName, "group_effective": func() string {
+				if sub := p.findSubscriptionByClientLocked(n.ID, c.ID); sub != nil {
+					return subscriptionEffectiveGroup(sub)
+				}
+				if strings.TrimSpace(c.GroupName) != "" {
+					return c.GroupName
+				}
+				return c.Name
+			}(), "alias": "", "alias_effective": n.Name,
 			"note": c.Note, "created_at": c.CreatedAt,
 			"reset_period": c.ResetPeriod, "last_reset_at": c.LastResetAt,
 			"next_reset_at":     nextResetAt(c, now),
@@ -753,6 +763,10 @@ func (p *Panel) handleNodeItem(w http.ResponseWriter, r *http.Request) {
 	case "resolve":
 		p.handleNodeResolve(w, r, id)
 	case "update":
+		if id == LocalLineID {
+			p.handleLocalLineUpdate(w, r)
+			return
+		}
 		p.handleNodeUpdate(w, r, id)
 	default:
 		if strings.HasPrefix(action, "clients/") {
@@ -788,6 +802,54 @@ func (p *Panel) handleNodeRegenerateJoinToken(w http.ResponseWriter, r *http.Req
 	exp := n.JoinExpiresAt
 	p.mu.Unlock()
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "join_token": token, "join_expires_at": exp})
+}
+
+// handleLocalLineUpdate edits the local (master) line's display name and node
+// host directly from the unified lines page.
+func (p *Panel) handleLocalLineUpdate(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Name     *string `json:"name"`
+		NodeHost *string `json:"node_host"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	p.mu.Lock()
+	next := p.State.Settings
+	if req.Name != nil {
+		name := strings.TrimSpace(*req.Name)
+		if name == "local" || !validGroupName(name) {
+			p.mu.Unlock()
+			writeErr(w, http.StatusBadRequest, "线路名称无效（最长 40 个字符，不能使用保留名 local）")
+			return
+		}
+		next.LineName = name
+	}
+	if req.NodeHost != nil {
+		host := strings.TrimSpace(*req.NodeHost)
+		if host != "" && !validNodeHost(host) {
+			p.mu.Unlock()
+			writeErr(w, http.StatusBadRequest, "线路地址需为纯域名或 IP（不要带 http://、端口、路径）")
+			return
+		}
+		next.NodeHost = host
+	}
+	p.State.Settings = next
+	if err := p.saveLocked(); err != nil {
+		p.mu.Unlock()
+		writeErr(w, http.StatusInternalServerError, "保存失败")
+		return
+	}
+	now := p.now().Unix()
+	local := map[string]any{
+		"id": LocalLineID, "name": p.effectiveLineNameLocked(),
+		"node_host":           p.State.Settings.NodeHost,
+		"node_host_effective": nodeHostForSettings(p.State.Settings),
+		"client_count":        len(p.State.Clients), "inbound_count": len(p.State.Inbounds),
+	}
+	p.mu.Unlock()
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "local": local, "server_time": now})
 }
 
 func (p *Panel) handleNodeUpdate(w http.ResponseWriter, r *http.Request, id string) {
@@ -1103,6 +1165,9 @@ func (p *Panel) handleNodeStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	p.ingestNodeReportLocked(n, repPtr, now)
 	conflict := n.Conflict
+	if !conflict {
+		reconcileRemoteSubscriptionsLocked(p, n, repPtr)
+	}
 	if conflict && n.InflightCommandID == "" {
 		// Conflict must block ordinary commands; leave the node polling so it
 		// can receive a replace_clients command after administrator resolution.
@@ -1245,6 +1310,7 @@ func (p *Panel) handleNodeResult(w http.ResponseWriter, r *http.Request) {
 		cmd.Error = ""
 		if res.Report != nil {
 			p.acceptReportAsKnownLocked(n, res.Report, now)
+			reconcileRemoteSubscriptionsLocked(p, n, res.Report)
 			shouldProcessDeletes = true
 		} else if n.InflightCommandID == cmd.ID {
 			n.InflightCommandID = ""
@@ -1324,10 +1390,17 @@ func (p *Panel) handleRemoteClientAction(w http.ResponseWriter, r *http.Request,
 			return
 		}
 		sub := p.findSubscriptionByClientLocked(nodeID, clientID)
-		if sub != nil && ((req.Name != nil && strings.TrimSpace(*req.Name) != c.Name) || (req.Inbound != nil && strings.TrimSpace(*req.Inbound) != c.Inbound)) {
-			p.mu.Unlock()
-			writeErr(w, http.StatusConflict, "客户端已关联订阅「"+sub.Name+"」，不能在客户端侧改名或切换入站")
-			return
+		if sub != nil {
+			if (req.Name != nil && strings.TrimSpace(*req.Name) != c.Name) || (req.Inbound != nil && strings.TrimSpace(*req.Inbound) != c.Inbound) {
+				p.mu.Unlock()
+				writeErr(w, http.StatusConflict, "客户端已关联订阅「"+sub.Name+"」，不能在客户端侧改名或切换入站")
+				return
+			}
+			if req.GroupName != nil && strings.TrimSpace(*req.GroupName) != subscriptionEffectiveGroup(sub) {
+				p.mu.Unlock()
+				writeErr(w, http.StatusConflict, "客户端已关联订阅「"+sub.Name+"」，分组名由订阅统一管理")
+				return
+			}
 		}
 		p.mu.Unlock()
 		res, timedOut, err := p.runNodeCommand(nodeID, cmdUpdateClient, clientUpdatePayload{ClientID: clientID, Update: req}, 8*time.Second)
@@ -1376,6 +1449,15 @@ func (p *Panel) handleRemoteClientAction(w http.ResponseWriter, r *http.Request,
 		}
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	case "reset-usage", "renew", "rotate":
+		if action == "rotate" {
+			p.mu.Lock()
+			if sub := p.findSubscriptionByClientLocked(nodeID, clientID); sub != nil {
+				p.mu.Unlock()
+				writeErr(w, http.StatusConflict, "客户端已关联订阅「"+sub.Name+"」，请在订阅管理中重置订阅凭据")
+				return
+			}
+			p.mu.Unlock()
+		}
 		// These actions map to lightweight commands executed through update_client
 		// semantics where possible; reset/renew/rotate are handled by node_action.
 		var body map[string]any

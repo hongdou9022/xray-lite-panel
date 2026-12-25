@@ -59,6 +59,179 @@ func newManagedNodePanel(t *testing.T, joined bool) *Panel {
 	return n
 }
 
+func TestChineseSubscriptionNameGroupInheritanceAndRotate(t *testing.T) {
+	now := time.Now().Unix()
+	m := makeTestPanel(t, now)
+	m.State.Settings.LineName = "OC"
+	srv := httptest.NewServer(m.webHandler())
+	defer srv.Close()
+
+	rr := callHandler(m.handleNodes, http.MethodPost, "/api/nodes", map[string]any{
+		"name": "os", "node_host": "os.example.com", "port": 8443, "sni": "www.oracle.com", "bootstrap": true,
+	})
+	if rr.Code != http.StatusOK {
+		t.Fatalf("create node: %d %s", rr.Code, rr.Body.String())
+	}
+	var created struct {
+		Node      map[string]any `json:"node"`
+		JoinToken string         `json:"join_token"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
+	}
+	nodeID, _ := created.Node["id"].(string)
+
+	node := newManagedNodePanel(t, false)
+	node.nodeMasterURL = srv.URL
+	node.nodeJoinToken = created.JoinToken
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { node.runNodeAgent(ctx); close(done) }()
+	defer func() {
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(3 * time.Second):
+		}
+	}()
+	waitFor(t, 8*time.Second, "node join", func() bool {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		n := m.findNodeLocked(nodeID)
+		return n != nil && n.KnownHash != "" && len(n.Inbounds) == 1 && nodeOnline(n, time.Now().Unix())
+	})
+
+	// Chinese subscription name creates clients with Chinese email/name and
+	// inherits the subscription group on both the local and node lines.
+	rr = callHandler(m.handleSubscriptions, http.MethodPost, "/api/subscriptions", map[string]any{
+		"name": "家庭", "group_name": "家人们", "lines": []string{LocalLineID, nodeID},
+	})
+	if rr.Code != http.StatusOK {
+		t.Fatalf("create chinese subscription: %d %s", rr.Code, rr.Body.String())
+	}
+	var subResp struct {
+		Subscription map[string]any `json:"subscription"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &subResp); err != nil {
+		t.Fatal(err)
+	}
+	subID, _ := subResp.Subscription["id"].(string)
+	oldSubURL, _ := subResp.Subscription["sub_url"].(string)
+	if subID == "" || oldSubURL == "" {
+		t.Fatalf("bad subscription response: %s", rr.Body.String())
+	}
+	waitFor(t, 8*time.Second, "node chinese client with inherited group", func() bool {
+		node.mu.Lock()
+		defer node.mu.Unlock()
+		for _, c := range node.State.Clients {
+			if c != nil && c.Name == "家庭" && c.GroupName == "家人们" && c.SubscriptionName == "家庭" {
+				return true
+			}
+		}
+		return false
+	})
+	m.mu.Lock()
+	for _, c := range m.State.Clients {
+		if c.Name == "家庭" && (c.GroupName != "家人们" || c.SubscriptionName != "家庭") {
+			m.mu.Unlock()
+			t.Fatalf("local client group not inherited: %+v", c)
+		}
+	}
+	oldLocalID := ""
+	for _, c := range m.State.Clients {
+		if c.Name == "家庭" {
+			oldLocalID = c.ID
+		}
+	}
+	m.mu.Unlock()
+	if oldLocalID == "" {
+		t.Fatal("local chinese client missing")
+	}
+	node.mu.Lock()
+	oldNodeID := ""
+	var oldNodeToken string
+	for _, c := range node.State.Clients {
+		if c != nil && c.Name == "家庭" {
+			oldNodeID, oldNodeToken = c.ID, c.Token
+		}
+	}
+	node.mu.Unlock()
+
+	// Updating the subscription group pushes the new group to the node client.
+	rr = callHandler(m.handleSubscriptionItem, http.MethodPost, "/api/subscriptions/"+subID+"/update", map[string]any{
+		"group_name": "亲友",
+	})
+	if rr.Code != http.StatusOK {
+		t.Fatalf("update group: %d %s", rr.Code, rr.Body.String())
+	}
+	waitFor(t, 8*time.Second, "node group update propagated", func() bool {
+		node.mu.Lock()
+		defer node.mu.Unlock()
+		for _, c := range node.State.Clients {
+			if c != nil && c.Name == "家庭" && c.GroupName == "亲友" {
+				return true
+			}
+		}
+		return false
+	})
+
+	// One-click rotate changes the aggregate token and every line's client UUID.
+	rr = callHandler(m.handleSubscriptionItem, http.MethodPost, "/api/subscriptions/"+subID+"/rotate", nil)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("rotate subscription: %d %s", rr.Code, rr.Body.String())
+	}
+	var rotResp struct {
+		Subscription map[string]any `json:"subscription"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &rotResp); err != nil {
+		t.Fatal(err)
+	}
+	newSubURL, _ := rotResp.Subscription["sub_url"].(string)
+	if newSubURL == "" || newSubURL == oldSubURL {
+		t.Fatalf("subscription url not rotated: old=%q new=%q", oldSubURL, newSubURL)
+	}
+	newLocalID := ""
+	m.mu.Lock()
+	for _, c := range m.State.Clients {
+		if c.Name == "家庭" {
+			newLocalID = c.ID
+			if c.GroupName != "亲友" {
+				m.mu.Unlock()
+				t.Fatalf("local group not updated: %+v", c)
+			}
+		}
+	}
+	m.mu.Unlock()
+	if newLocalID == "" || newLocalID == oldLocalID {
+		t.Fatalf("local client uuid not rotated: old=%q new=%q", oldLocalID, newLocalID)
+	}
+	waitFor(t, 8*time.Second, "node client uuid rotated and line relinked", func() bool {
+		node.mu.Lock()
+		nodeIDNew, nodeToken := "", ""
+		for _, c := range node.State.Clients {
+			if c != nil && c.Name == "家庭" {
+				nodeIDNew, nodeToken = c.ID, c.Token
+			}
+		}
+		node.mu.Unlock()
+		if nodeIDNew == "" || nodeIDNew == oldNodeID || nodeToken == oldNodeToken {
+			return false
+		}
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		sub := m.findSubscriptionLocked(subID)
+		if sub == nil {
+			return false
+		}
+		for _, ln := range sub.Lines {
+			if ln != nil && ln.LineID == nodeID && ln.ClientID == nodeIDNew {
+				return true
+			}
+		}
+		return false
+	})
+}
+
 func TestNodeJoinPollAndAggregateSubscription(t *testing.T) {
 	now := time.Now().Unix()
 	m := makeTestPanel(t, now)

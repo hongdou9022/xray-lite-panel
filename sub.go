@@ -109,9 +109,24 @@ func (p *Panel) subHandler() http.Handler {
 		token := ""
 		if strings.HasPrefix(r.URL.Path, sp) {
 			rest := strings.Trim(strings.TrimPrefix(r.URL.Path, sp), "/")
-			if strings.HasPrefix(rest, "q/") {
+			if rest == "" {
+				p.mu.Unlock()
+				http.NotFound(w, r)
+				return
+			}
+			switch {
+			case strings.HasPrefix(rest, "q/"):
 				p.mu.Unlock()
 				p.handleQRShareRedirect(w, r, strings.TrimPrefix(rest, "q/"))
+				return
+			case strings.HasPrefix(rest, "s/q/"):
+				p.mu.Unlock()
+				p.handleSubQRRedirect(w, r, strings.TrimPrefix(rest, "s/q/"))
+				return
+			case strings.HasPrefix(rest, "s/"):
+				subToken := strings.TrimPrefix(rest, "s/")
+				p.mu.Unlock()
+				p.serveSubscription(w, r, subToken)
 				return
 			}
 			token = rest
@@ -223,57 +238,63 @@ func buildShareLink(c *Client, def *InboundDef, host string) string {
 	return ""
 }
 
-// buildClashYAML renders a Clash Meta (mihomo) compatible proxies document.
-func buildClashYAML(c *Client, def *InboundDef, host string) string {
+// appendClashProxy writes one Clash Meta proxy list item (with leading two
+// spaces so callers can concatenate multiple items under "proxies:").
+func appendClashProxy(b *strings.Builder, c *Client, def *InboundDef, host string) {
 	sh := def.Share
 	publicPort := def.effectivePublicPort()
-	var b strings.Builder
-	b.WriteString("proxies:\n")
-	fmt.Fprintf(&b, "  - name: %q\n", effectiveAlias(c))
+	fmt.Fprintf(b, "  - name: %q\n", effectiveAlias(c))
 	switch def.Protocol {
 	case "vless":
 		b.WriteString("    type: vless\n")
-		fmt.Fprintf(&b, "    server: %s\n", host)
-		fmt.Fprintf(&b, "    port: %d\n", publicPort)
-		fmt.Fprintf(&b, "    uuid: %s\n", c.ID)
+		fmt.Fprintf(b, "    server: %s\n", host)
+		fmt.Fprintf(b, "    port: %d\n", publicPort)
+		fmt.Fprintf(b, "    uuid: %s\n", c.ID)
 		b.WriteString("    network: tcp\n    tls: true\n    udp: true\n")
 		if sh.Flow != "" {
-			fmt.Fprintf(&b, "    flow: %s\n", sh.Flow)
+			fmt.Fprintf(b, "    flow: %s\n", sh.Flow)
 		}
 		if sh.SNI != "" {
-			fmt.Fprintf(&b, "    servername: %s\n", sh.SNI)
+			fmt.Fprintf(b, "    servername: %s\n", sh.SNI)
 		}
 		if sh.Fingerprint != "" {
-			fmt.Fprintf(&b, "    client-fingerprint: %s\n", sh.Fingerprint)
+			fmt.Fprintf(b, "    client-fingerprint: %s\n", sh.Fingerprint)
 		}
 		if sh.PublicKey != "" {
 			b.WriteString("    reality-opts:\n")
-			fmt.Fprintf(&b, "      public-key: %s\n", sh.PublicKey)
-			fmt.Fprintf(&b, "      short-id: %q\n", sh.ShortID)
+			fmt.Fprintf(b, "      public-key: %s\n", sh.PublicKey)
+			fmt.Fprintf(b, "      short-id: %q\n", sh.ShortID)
 		}
 	case "vmess":
 		b.WriteString("    type: vmess\n")
-		fmt.Fprintf(&b, "    server: %s\n", host)
-		fmt.Fprintf(&b, "    port: %d\n", publicPort)
-		fmt.Fprintf(&b, "    uuid: %s\n", c.ID)
+		fmt.Fprintf(b, "    server: %s\n", host)
+		fmt.Fprintf(b, "    port: %d\n", publicPort)
+		fmt.Fprintf(b, "    uuid: %s\n", c.ID)
 		b.WriteString("    alterId: 0\n    cipher: auto\n    tls: false\n    udp: true\n")
 		if sh.HeaderType == "http" {
 			b.WriteString("    network: http\n    http-opts:\n      method: GET\n      path:\n        - \"/\"\n")
 			if sh.Host != "" {
 				b.WriteString("      headers:\n        Host:\n")
 				for _, h := range strings.Split(sh.Host, ",") {
-					fmt.Fprintf(&b, "          - %q\n", strings.TrimSpace(h))
+					fmt.Fprintf(b, "          - %q\n", strings.TrimSpace(h))
 				}
 			}
 		} else {
 			b.WriteString("    network: tcp\n")
 		}
 	}
+}
+
+// buildClashYAML renders a Clash Meta (mihomo) compatible proxies document.
+func buildClashYAML(c *Client, def *InboundDef, host string) string {
+	var b strings.Builder
+	b.WriteString("proxies:\n")
+	appendClashProxy(&b, c, def, host)
 	return b.String()
 }
 
-// buildJSONProxies renders a simple structured JSON document.
-func buildJSONProxies(c *Client, def *InboundDef, host string) map[string]any {
+// buildJSONProxy renders one structured JSON proxy object.
+func buildJSONProxy(c *Client, def *InboundDef, host string) map[string]any {
 	sh := def.Share
 	p := map[string]any{
 		"name":   effectiveAlias(c),
@@ -315,5 +336,10 @@ func buildJSONProxies(c *Client, def *InboundDef, host string) map[string]any {
 			p["network"] = "tcp"
 		}
 	}
-	return map[string]any{"proxies": []any{p}}
+	return p
+}
+
+// buildJSONProxies renders a simple single-proxy structured JSON document.
+func buildJSONProxies(c *Client, def *InboundDef, host string) map[string]any {
+	return map[string]any{"proxies": []any{buildJSONProxy(c, def, host)}}
 }

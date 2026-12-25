@@ -249,6 +249,14 @@ func prepareRestoredState(st *State, cur Settings) error {
 	if !validGroupName(st.Settings.DefaultGroupName) {
 		return errors.New("备份中的默认分组名无效")
 	}
+	st.Settings.LineName = strings.TrimSpace(st.Settings.LineName)
+	if !validGroupName(st.Settings.LineName) {
+		return errors.New("备份中的线路名称无效")
+	}
+	st.Role = strings.ToLower(strings.TrimSpace(st.Role))
+	if st.Role != "" && st.Role != RoleStandalone && st.Role != RoleNode {
+		return errors.New("备份中的运行角色无效")
+	}
 	if v := strings.TrimRight(strings.TrimSpace(st.Settings.SubPublicBase), "/"); v != "" {
 		u, err := url.Parse(v)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.RawQuery != "" || u.Fragment != "" {
@@ -355,11 +363,52 @@ func prepareRestoredState(st *State, cur Settings) error {
 		normalizeClientReset(c)
 	}
 	normalizeClientOrder(st.Clients)
+	normalizeFederation(st)
+	if st.Federation != nil {
+		for _, n := range st.Federation.Nodes {
+			if n == nil {
+				continue
+			}
+			if strings.TrimSpace(n.ID) == "" || !validGroupName(n.Name) {
+				return errors.New("备份中的从端节点配置无效")
+			}
+		}
+		for _, sub := range st.Federation.Subscriptions {
+			if sub == nil {
+				continue
+			}
+			if sub.Name == "" || sub.Token == "" || sub.ID == "" {
+				return errors.New("备份中的订阅配置无效")
+			}
+		}
+	}
 
 	if _, err := buildXrayConfig(st); err != nil {
 		return fmt.Errorf("Xray 配置校验失败: %w", err)
 	}
 	return nil
+}
+
+// carryRuntimeIdentity keeps the running process role and node credentials
+// across backup/snapshot restores so a master never turns into a node (or a
+// node silently drops its master credentials) because of a restore.
+func carryRuntimeIdentity(dst, live *State) {
+	if dst == nil || live == nil {
+		return
+	}
+	dst.Role = live.Role
+	if live.Node == nil {
+		dst.Node = nil
+		return
+	}
+	cp := *live.Node
+	if live.Node.CompletedCommands != nil {
+		cp.CompletedCommands = make(map[string]int64, len(live.Node.CompletedCommands))
+		for k, v := range live.Node.CompletedCommands {
+			cp.CompletedCommands[k] = v
+		}
+	}
+	dst.Node = &cp
 }
 
 // mergeLiveUsage keeps current quota counters when rolling back a config
@@ -450,6 +499,7 @@ func (p *Panel) handleBackupRestore(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "备份校验失败: "+err.Error())
 		return
 	}
+	carryRuntimeIdentity(next, p.State)
 	p.snapshotBefore("导入备份前")
 	old := p.State
 	var oldTraffic trafficFile
@@ -544,6 +594,10 @@ func (p *Panel) handleSnapshotItem(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "快照校验失败: "+err.Error())
 		return
 	}
+	carryRuntimeIdentity(next, p.State)
+	// Snapshots only cover local Xray client/inbound config; keep the live
+	// master federation (nodes, subscriptions, command queue) intact.
+	next.Federation = p.State.Federation
 	p.snapshotBefore("回滚前自动快照")
 	old := p.State
 	p.State = next

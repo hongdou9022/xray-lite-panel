@@ -1,0 +1,19 @@
+# 从端（node 模式）示例：放在其他 VPS 上，由主控面板通过 /node-api/ 下发配置。
+# 1. 先在主控面板「线路」页新建线路并复制一次性加入令牌。
+# 2. 把下面三项环境变量填成主控页面显示的值。
+# 3. 不要映射 / 放行面板端口（2053）和订阅端口（2096）；从端只需要 SSH 与代理端口
+#    （例如 443 / 9000）对外，并能出站访问 MASTER_URL。
+services:
+  xray:
+    image: ghcr.io/hongdou9022/xray-lite-panel:latest
+    container_name: xray
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      - ROLE=node
+      - MASTER_URL=https://oc.862863.xyz
+      - NODE_JOIN_TOKEN=<主控页面生成的一次性加入令牌>
+    volumes:
+      # 新 VPS 可以是空目录；已有独立面板的 VPS 保留原 panel.json，
+      # 主控创建线路时取消勾选「自动生成初始 Reality 入站」即可无缝接入。
+      - /srv/docker_data/xray:/etc/xray

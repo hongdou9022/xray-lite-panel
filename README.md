@@ -15,6 +15,10 @@
 - **订阅分组名 / 线路别名可改**：支持设置面板级「默认分组名」，未单独设置分组名的客户端统一使用默认分组（未设置默认分组时回退客户端名称），单个客户端的分组名可单独覆盖；订阅链接自动附带 `?remarks=<分组名>` 与 `#<分组名>`：v2rayN 读取查询参数，v2rayNG 剪贴板/扫码导入时读取 `#` 后面的分组备注；还可单独设置线路别名（节点在客户端里显示的名称，默认=客户端名称，不影响 Xray 统计用的客户端名称/email）
 - **线路地址可替换**：可设置节点地址（如 `oc.862863.xyz`），订阅 / 分享链接（base64、Clash、JSON、二维码）统一使用该域名而不是裸 IP
 - **客户端排序 / 置顶**：卡片支持拖动排序，以及置顶 / 移到最前 / 移到最后；排序与置顶状态持久化在 `panel.json`，不影响 Xray 配置
+- **多 VPS 主从统一管理**：一台 VPS 作为主控面板（角色 `master`），其他 VPS 作为从端（角色 `node`）通过 **出站长轮询** 连接主控的 `/node-api/`，从端不监听、也不需要映射面板端口（2053）和订阅端口（2096）；从端只需保留代理端口和 SSH。主控可在「线路」页为全新 VPS 自动生成初始 Reality 入站，也可保留已有面板的 `panel.json` 直接接入（首次上线把现有入站与客户端上报为主控基线）；新从端通过 30 分钟一次性加入令牌注册，之后用加入时签发的节点凭据认证。主控故障时从端 Xray、流量统计、配额与到期继续本地运行；恢复后若从端本地配置改过，主控会提示状态分叉，由管理员选择「以从端为准」或「以主控为准」
+- **订阅与线路 / 客户端分离**：创建订阅时勾选需要包含的线路；每条线路按订阅名称查找**同名且未绑定其他订阅**的客户端，找到就直接绑定（保留原凭据、已用流量与到期），找不到就自动创建同名客户端并套用订阅设置的有效期 / 流量上限 / 重置周期；同名客户端已绑定其他订阅时会报冲突。每个客户端最多关联一个订阅，每条线路在一个订阅里最多一个客户端；客户端卡片显示关联的订阅，已绑定的客户端限制改名、切换入站、删除与重置凭据。删除订阅或取消勾选线路会一并删除对应客户端（离线从端记为待删除，上线后补删）。每条线路的客户端流量和到期始终独立管理
+- **聚合订阅链接**：订阅聚合链接为 `<订阅前缀>s/<token>`，默认 Base64（v2rayN / v2rayNG），支持 `?format=clash` 与 `?format=json`；多线路节点名自动带「线路名-别名」前缀，单线路保持原别名。聚合响应不写统一的 `Subscription-Userinfo`（各线路配额独立），也不会覆盖客户端原有订阅分组设置
+- **订阅临时二维码**：订阅卡片支持生成短时有效的聚合订阅二维码（默认 1 分钟，可选 1 / 3 / 5 / 10 分钟，最多 3600 秒），二维码链接 `<订阅前缀>s/q/<签名>` 过期后返回 410，不会留下永久二维码
 - **备份 / 恢复 + 配置快照**：一键下载完整备份（`panel.json` 状态 + 流量历史），上传恢复前自动校验并保留当前管理员账号、监听端口/路径和 Xray 路径，失败自动回滚；修改配置/客户端前自动留最近 10 个快照可一键回滚（回滚保留现有客户端的已用流量计数）
 - **配额快捷操作**：客户端支持一键清零已用流量、续期 7 / 30 天、设置每 30 天或自然月自动重置已用流量；重置只清当前周期计数，保留历史流量图表
 - **凭据一键重置**：重新生成客户端的 UUID 和订阅 token，旧订阅链接与已导入的客户端配置立即失效；活跃客户端会短暂重载 Xray
@@ -43,6 +47,12 @@
   ├─ snapshots/     最近 10 个配置快照（修改配置/客户端前自动生成）
   └─ config.json.new / *.bak
 ```
+
+### 角色与网络
+
+- `standalone`（默认）：独立面板，同时启动面板 HTTP（2053）、订阅 HTTP（2096）、流量统计和 Xray。
+- `master`：主控面板，功能与独立面板相同，并额外通过 `/node-api/*` 管理从端；本机线路直接在主控 state 中管理，不需要从端 agent。主控默认就是原独立面板状态，无需切换角色。
+- `node`：从端，只启动 Xray、流量统计和出站长轮询 agent，**不监听面板与订阅端口**；通过 `ROLE=node` / `MASTER_URL` / `NODE_JOIN_TOKEN` 环境变量加入主控。从端不保存 join token，只持久化主控签发的 `node_id` / `node_secret` 与 `role=node`，因此之后重启不会退回独立面板。
 
 ### 为什么这样设计
 
@@ -173,6 +183,98 @@ PANEL_SECURITY_CODE=<16位随机串>
 - 客户端 `status` 计算顺序：`disabled`（手动停用）→ `expired`（到期）→ `quota`（超额）→ `active`。只有 `active` 的客户端会写进 Xray 配置并出现在订阅里；订阅对非 active 返回 `403`，客户端刷新订阅就会停用该节点。
 - 修改配置/客户端后：写临时文件 → `xray -test -config` 校验 → 原子替换 `config.json` → SIGTERM 旧子进程 → 启动新子进程。校验失败会回滚内存状态并保持旧配置继续运行。
 
+## 多 VPS 主从部署
+
+主控默认就是独立面板。登录主控面板后进入左侧 **「线路」** 页，点击 **「新建线路」**：
+
+1. 填写线路名称（如 `OS`）、线路地址（如 `os.862863.xyz`，填纯域名或 IP）。
+2. 二选一：
+   - **新 VPS（默认勾选「自动生成初始 Reality 入站」）**：填写 Reality 入站对外端口（默认 443）和可选 SNI；主控会生成初始 Reality 入站，从端首次加入时自动写入并重载 Xray。
+   - **已有面板的 VPS（取消勾选）**：不生成初始入站，从端保留自己的 `panel.json`；首次上线成功后把现有入站与客户端上报为主控基线。
+3. 点击「创建并生成加入令牌」，页面会弹出从端接入说明：一次性加入令牌（30 分钟内有效，加入成功后自动作废）、主控地址（`MASTER_URL`）和可直接复制的环境变量。关闭后可在待加入线路卡片上点「查看加入方式」再次查看；令牌过期可点「重新生成令牌」。
+
+### 新从端（全新 VPS）compose 示例
+
+示例文件见 [`docker-compose.node.example.yml`](docker-compose.node.example.yml)：
+
+```yaml
+services:
+  xray:
+    image: ghcr.io/hongdou9022/xray-lite-panel:latest
+    container_name: xray
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      - ROLE=node
+      - MASTER_URL=https://oc.862863.xyz
+      - NODE_JOIN_TOKEN=<主控页面生成的一次性加入令牌>
+    volumes:
+      - /srv/docker_data/xray:/etc/xray
+```
+
+- **不要映射 / 放行面板端口（2053）和订阅端口（2096）**；从端只需要 SSH 与代理端口（如 443 / 9000）对外，并能出站访问主控的 `https://<主控域名>/node-api/`。
+- 数据目录 `/srv/docker_data/xray` 可以是空目录，启动时自动创建空的从端 state 并保存；不需要事先准备 `panel.json`，也不需要从端面板账号密码。
+- 加入成功后，主控「线路」页会显示在线状态、Xray 版本、入站与客户端；之后在「订阅」页勾选该线路即可自动创建并下发同名客户端。
+- 从端容器日志不需要输出面板安全码，也不会监听 2053 / 2096。
+
+### 已有面板的 VPS 接入（保留原数据）
+
+以已有独立面板（例如已运行的 `os`）转为从端：
+
+1. 先在主控「线路」页新建该线路，**取消勾选「自动生成初始 Reality 入站」**，获取加入令牌。
+2. 先备份原数据目录（例如 `panel.json` 与 `traffic_history.json`），不要删除原 `panel.json`。
+3. 在从端 `docker-compose.yml` 的 `xray` 服务中加入 `ROLE=node`、`MASTER_URL`、`NODE_JOIN_TOKEN` 三项环境变量，保持原卷挂载与代理端口不变；如果原来通过防火墙 / 宿主机反代暴露了 2053 / 2096，改为只监听 `127.0.0.1` 或直接关闭对应端口映射。
+4. 重建容器后，从端会保留原有入站和客户端，首次长轮询 `status` 时上报的本地配置成为主控基线；主控提示分叉时按页面提示选择以哪边为准。从端模式下面板与订阅端口不再监听，原来指向该 VPS 的面板 / 订阅域名反代会失效（例如返回 502）；确认上线后把订阅入口改为主控聚合订阅链接，并清理不再需要的旧反代与防火墙规则。
+
+### 从端应急：主控不可用时切本地面板模式
+
+从端默认没有本地面板入口。若主控长期不可用又需要改从端配置，可在 **从端 VPS** 上通过 CLI 把 state 转为仅监听 `127.0.0.1` 的独立面板并设置管理员密码：
+
+```bash
+# 1. 先停容器，避免旧进程覆盖 state 修改
+docker stop xray
+
+# 2. 一次性容器转换 state（不传 -admin-pass 会自动生成密码并打印；-admin-user 默认 admin）
+docker run --rm \
+  -v /srv/docker_data/xray:/etc/xray \
+  --entrypoint /app/panel \
+  ghcr.io/hongdou9022/xray-lite-panel:latest \
+  -state /etc/xray/panel.json -make-standalone -admin-user admin
+
+# 3. 重新启动容器（state 中 role=standalone 优先于 compose 里的 ROLE=node 环境变量）
+docker start xray
+```
+
+转换会输出 `panel_listen=127.0.0.1:2053`、`sub_listen=127.0.0.1:2096`、`base_path` / `security_code` 与管理员密码，并轮换 Session 密钥、让旧的登录会话失效；面板与订阅都只监听 `127.0.0.1`，通过 SSH 隧道访问：
+
+```bash
+ssh -L 2053:127.0.0.1:2053 root@<从端IP>
+# 浏览器打开 http://127.0.0.1:2053/<安全码>/
+```
+
+> 应急转换后，从端不再长轮询主控；主控中该节点会显示离线。
+
+### 恢复从端模式与配置分叉处理
+
+主控恢复后，在从端执行：
+
+```bash
+docker stop xray
+docker run --rm \
+  -v /srv/docker_data/xray:/etc/xray \
+  --entrypoint /app/panel \
+  ghcr.io/hongdou9022/xray-lite-panel:latest \
+  -state /etc/xray/panel.json -restore-node
+docker start xray
+```
+
+`-restore-node` 会恢复 `role=node` 并保留 `node_id` / `node_secret`（要求该 state 曾经成功加入过主控）。从端重新上线后，如果从端本地改过客户端或入站，主控会在该线路卡片显示 **「检测到配置分叉」**，并暂停向该节点下发普通修改命令；管理员在页面确认后选择：
+
+- **以从端为准**：主控接受从端当前上报的客户端配置，并重新同步订阅关联；
+- **以主控为准**：主控把记录中的客户端配置覆盖写入从端（保留从端凭据、已用流量与到期），从端多出的本地客户端会被移除；节点离线时无法选择。
+
+备份 / 恢复同样不会改变当前主从身份：备份恢复保留当前 state 的运行时 `role` 与节点凭据；快照回滚保留当前在线的主从关系（备份文件里保存的节点与订阅配置仍会恢复）。
+
 ## 面板 API 摘要
 
 所有接口都在 `panel_base_path` 之下，除登录外需要登录 Cookie。
@@ -197,13 +299,26 @@ PANEL_SECURITY_CODE=<16位随机串>
 | POST | `/api/xray/restart` | 重启 Xray 子进程 |
 | POST | `/api/password` | `{old,new}` 修改密码（同时轮换 Session 密钥） |
 | GET | `/api/config` | 查看当前生成的 Xray 配置（含敏感信息，仅管理员） |
-| GET/POST | `/api/settings` | GET 返回 `security_code` / `base_path` / 订阅前缀等；POST 支持 `{sub_public_base}` 订阅地址前缀（如 `https://xrsub.example.com`，留空恢复默认）、`{node_host}` 线路地址域名（留空 = 公网 IP）、`{default_group_name}` 默认订阅分组名（留空 = 客户端使用自己的名称）、`{security_code}` 修改面板安全码（6–64 位字母/数字/下划线/连字符；保存后旧路径立即 404，并返回新 Session Cookie） |
+| GET/POST | `/api/settings` | GET 返回 `security_code` / `base_path` / `role` / 订阅前缀等；POST 支持 `{sub_public_base}` 订阅地址前缀（如 `https://xrsub.example.com`，留空恢复默认）、`{node_host}` 线路地址域名（留空 = 公网 IP）、`{line_name}` 本机线路名称（用于线路页、订阅卡片和聚合订阅多线路节点名前缀，留空恢复「本机」）、`{default_group_name}` 默认订阅分组名（留空 = 客户端使用自己的名称）、`{security_code}` 修改面板安全码（6–64 位字母/数字/下划线/连字符；保存后旧路径立即 404，并返回新 Session Cookie） |
+| GET/POST | `/api/nodes` | 列出线路（本机 + 从端节点状态/在线/客户端缓存/冲突与待删除）；POST `{name,node_host,port?,sni?,bootstrap?,inbounds?}` 新建线路并返回 `node`、`join_token`、`join_expires_at`（`bootstrap:false` 表示已有面板接入） |
+| POST | `/api/nodes/<id>/update` | `{name?,node_host?}` 修改线路名称 / 地址 |
+| POST | `/api/nodes/<id>/join-token` | 重新生成 30 分钟有效的一次性加入令牌（旧令牌立即失效） |
+| POST | `/api/nodes/<id>/delete` | 删除线路（仍被订阅引用时拒绝） |
+| POST | `/api/nodes/<id>/resolve` | `{choice:"remote"\|"master"}` 解决配置分叉：以从端为准 / 以主控为准 |
+| POST | `/api/nodes/<id>/clients/<cid>/update` | 远程修改从端客户端（`enable/alias/group_name/note/expire_days/quota_gb/reset_period` 等；已绑定订阅时改名与切换入站会拒绝） |
+| POST | `/api/nodes/<id>/clients/<cid>/delete` | 远程删除从端客户端（已绑定订阅时拒绝） |
+| POST | `/api/nodes/<id>/clients/<cid>/reset-usage` / `renew` / `rotate` | 远程清零已用流量 / `{days}` 续期 / 重置凭据，经命令队列下发到从端执行 |
+| GET/POST | `/api/subscriptions` | 列出订阅（含线路绑定客户端、流量、到期、状态、聚合链接）；POST `{name,group_name?,note?,lines,expire_days?,quota_gb?,reset_period?}` 新建订阅（同名客户端优先绑定，否则自动创建） |
+| POST | `/api/subscriptions/<id>/update` | 修改订阅：`{name?,group_name?,note?,lines,expire_days?,quota_gb?,reset_period?}`；移除线路会删除对应客户端 |
+| POST | `/api/subscriptions/<id>/delete` | 删除订阅并级联删除所有关联客户端（离线从端记为待删除，上线后补删） |
+| POST | `/api/subscriptions/<id>/qr` | `{ttl}`（10–3600 秒，默认 60）生成订阅临时聚合二维码链接 |
+| GET | `/node-api/join` / `status` / `poll?wait=N` / `result` | 从端出站长轮询与上报接口（节点凭据头 `X-Node-ID` / `X-Node-Secret`，主控只保存 secret 的 SHA-256；面板页和订阅页之外的 `/node-api/` 不走面板安全码与登录 Cookie） |
 | GET | `/api/traffic?range=1d\|3d\|7d\|30d\|month\|months&client=all\|<id>` | 流量历史曲线数据、范围内汇总、各客户端汇总与近 12 个月月度统计 |
 | GET/POST | `/api/global-config` | 编辑 `log / dns / routing / outbounds` 原始 JSON 段；POST `{reset:true}` 恢复默认 |
 | GET/POST | `/api/inbounds` | 读取 / 替换入站定义 JSON 数组（Reality 参数、sockopt、share、`listen` / `public_port` 等）；`listen` 需为 IP（空=0.0.0.0），`public_port` 需为 1–65535（0=使用 `port`） |
 | GET | `/qrcode.js` | 面板内嵌的离线二维码生成库 |
 
-订阅路径支持 `?format=base64`（默认）/ `?format=clash` / `?format=json`。`routing.rules` 中若缺少 `api` 规则，面板会自动补在第一条，保证流量统计可用。临时二维码路径 `<sub_base>q/<token>` 同样支持这些 format 参数并会带到重定向后的正式订阅 URL；二维码 token 用面板 Session 密钥 HMAC 签名并带过期时间，无需额外存储，重启面板不会让未过期二维码失效。
+订阅路径支持 `?format=base64`（默认）/ `?format=clash` / `?format=json`。`routing.rules` 中若缺少 `api` 规则，面板会自动补在第一条，保证流量统计可用。临时二维码路径 `<sub_base>q/<token>` 同样支持这些 format 参数并会带到重定向后的正式订阅 URL；二维码 token 用面板 Session 密钥 HMAC 签名并带过期时间，无需额外存储，重启面板不会让未过期二维码失效。聚合订阅路径为 `<sub_base>s/<token>`（同样支持 `?format=...`），订阅临时二维码跳转路径为 `<sub_base>s/q/<签名>?...`（保留 `#分组` 片段），过期返回 410。
 
 ## 443 端口 SNI 分流部署示例（可选）
 

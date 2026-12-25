@@ -186,8 +186,19 @@ func (p *Panel) webHandler() http.Handler {
 	h("/api/backup/restore", p.auth(p.handleBackupRestore))
 	h("/api/snapshots", p.auth(p.handleSnapshots))
 	h("/api/snapshots/", p.auth(p.handleSnapshotItem))
+	h("/api/nodes", p.auth(p.handleNodes))
+	h("/api/nodes/", p.auth(p.handleNodeItem))
+	h("/api/subscriptions", p.auth(p.handleSubscriptions))
+	h("/api/subscriptions/", p.auth(p.handleSubscriptionItem))
 	h("/qrcode.js", p.handleQRCodeJS)
-	return p.originCheck(p.basePathMiddleware(mux))
+	panel := p.originCheck(p.basePathMiddleware(mux))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, NodeAPIPrefix+"/") {
+			p.handleNodeAPI(w, r)
+			return
+		}
+		panel.ServeHTTP(w, r)
+	})
 }
 
 // basePathMiddleware serves the panel only under the current security code.
@@ -359,6 +370,10 @@ func (p *Panel) handleOverview(w http.ResponseWriter, r *http.Request) {
 			inName = in.Name
 		}
 		subURL := subLinkForClient(s, c)
+		subName := strings.TrimSpace(c.SubscriptionName)
+		if sub := p.findSubscriptionByClientLocked(LocalLineID, c.ID); sub != nil {
+			subName = sub.Name
+		}
 		views = append(views, map[string]any{
 			"id": c.ID, "name": c.Name, "inbound": c.Inbound, "inbound_name": inName,
 			"enable": c.Enable, "status": c.Status(now),
@@ -372,16 +387,22 @@ func (p *Panel) handleOverview(w http.ResponseWriter, r *http.Request) {
 			"note":          c.Note, "created_at": c.CreatedAt,
 			"pinned": c.Pinned, "sort_order": c.SortOrder,
 			"reset_period": c.ResetPeriod, "last_reset_at": c.LastResetAt,
-			"next_reset_at": nextResetAt(c, now),
+			"next_reset_at":     nextResetAt(c, now),
+			"subscription_name": subName,
 		})
+	}
+	role := p.State.Role
+	if role == "" {
+		role = RoleStandalone
 	}
 	settings := map[string]any{
 		"base_path": s.PanelBasePath, "security_code": securityCodeFromBasePath(s.PanelBasePath),
 		"admin_user": s.AdminUser, "public_host": s.PublicHost, "sub_base": subBase,
 		"sub_public_base": s.SubPublicBase, "sub_path": s.SubPath,
 		"node_host": s.NodeHost, "node_host_effective": nodeHostForSettings(s),
-		"default_group_name": s.DefaultGroupName,
-		"panel_listen":       s.PanelListen, "sub_listen": s.SubListen,
+		"default_group_name": s.DefaultGroupName, "line_name": p.effectiveLineNameLocked(),
+		"role":         role,
+		"panel_listen": s.PanelListen, "sub_listen": s.SubListen,
 	}
 	speed := map[string]any{
 		"up": p.speedUp, "down": p.speedDown, "updated_at": p.speedAt,
@@ -449,6 +470,15 @@ func (p *Panel) handleClientsCreate(w http.ResponseWriter, r *http.Request) {
 	now := time.Now().Unix()
 
 	p.mu.Lock()
+	if p.State.Federation != nil {
+		for _, sub := range p.State.Federation.Subscriptions {
+			if sub != nil && sub.Name == name {
+				p.mu.Unlock()
+				writeErr(w, http.StatusBadRequest, "名称已被订阅使用，请换一个名称或直接在订阅中管理")
+				return
+			}
+		}
+	}
 	if p.clientNameTakenLocked(name, "") {
 		p.mu.Unlock()
 		writeErr(w, http.StatusBadRequest, "名称已存在")
@@ -640,6 +670,19 @@ func (p *Panel) handleClientUpdate(w http.ResponseWriter, r *http.Request, id st
 		writeErr(w, http.StatusNotFound, "客户端不存在")
 		return
 	}
+	boundSub := p.findSubscriptionByClientLocked(LocalLineID, id)
+	if boundSub != nil {
+		if req.Name != nil && strings.TrimSpace(*req.Name) != c.Name {
+			p.mu.Unlock()
+			writeErr(w, http.StatusConflict, "客户端已关联订阅「"+boundSub.Name+"」，不能在客户端侧改名")
+			return
+		}
+		if req.Inbound != nil && strings.TrimSpace(*req.Inbound) != c.Inbound {
+			p.mu.Unlock()
+			writeErr(w, http.StatusConflict, "客户端已关联订阅「"+boundSub.Name+"」，不能切换入站")
+			return
+		}
+	}
 	old := *c
 	next := *c
 	if req.Name != nil {
@@ -782,6 +825,11 @@ func (p *Panel) handleClientDelete(w http.ResponseWriter, r *http.Request, id st
 		writeErr(w, http.StatusNotFound, "客户端不存在")
 		return
 	}
+	if sub := p.findSubscriptionByClientLocked(LocalLineID, id); sub != nil {
+		p.mu.Unlock()
+		writeErr(w, http.StatusConflict, "客户端已关联订阅「"+sub.Name+"」，请通过删除订阅或从订阅移除线路来清理")
+		return
+	}
 	p.snapshotBefore("删除客户端 " + removed.Name)
 	p.State.Clients = append(p.State.Clients[:idx], p.State.Clients[idx+1:]...)
 	_ = p.saveLocked()
@@ -895,6 +943,7 @@ func (p *Panel) handleSettings(w http.ResponseWriter, r *http.Request) {
 			"node_host":           s.NodeHost,
 			"node_host_effective": nodeHostForSettings(s),
 			"default_group_name":  s.DefaultGroupName,
+			"line_name":           p.effectiveLineNameLocked(),
 			"security_code":       securityCodeFromBasePath(s.PanelBasePath),
 			"base_path":           s.PanelBasePath,
 		})
@@ -908,6 +957,7 @@ func (p *Panel) handleSettings(w http.ResponseWriter, r *http.Request) {
 		SubPublicBase    *string `json:"sub_public_base"`
 		NodeHost         *string `json:"node_host"`
 		DefaultGroupName *string `json:"default_group_name"`
+		LineName         *string `json:"line_name"`
 		SecurityCode     *string `json:"security_code"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&req); err != nil {
@@ -948,6 +998,15 @@ func (p *Panel) handleSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		next.DefaultGroupName = v
 	}
+	if req.LineName != nil {
+		v := strings.TrimSpace(*req.LineName)
+		if !validGroupName(v) {
+			p.mu.Unlock()
+			writeErr(w, http.StatusBadRequest, "线路名称最长 40 个字符，不能包含控制字符")
+			return
+		}
+		next.LineName = v
+	}
 	newCode := ""
 	if req.SecurityCode != nil {
 		raw := securityCodeFromBasePath(*req.SecurityCode)
@@ -976,6 +1035,7 @@ func (p *Panel) handleSettings(w http.ResponseWriter, r *http.Request) {
 	nodeHost := nodeHostForSettings(p.State.Settings)
 	nodeHostRaw := p.State.Settings.NodeHost
 	defaultGroup := p.State.Settings.DefaultGroupName
+	lineName := p.effectiveLineNameLocked()
 	panelBase := p.State.Settings.PanelBasePath
 	user := p.State.Settings.AdminUser
 	p.mu.Unlock()
@@ -994,8 +1054,8 @@ func (p *Panel) handleSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok": true, "sub_base": base, "node_host": nodeHostRaw, "node_host_effective": nodeHost,
-		"default_group_name": defaultGroup,
-		"security_code":      securityCodeFromBasePath(panelBase), "base_path": panelBase,
+		"default_group_name": defaultGroup, "line_name": lineName,
+		"security_code": securityCodeFromBasePath(panelBase), "base_path": panelBase,
 	})
 }
 

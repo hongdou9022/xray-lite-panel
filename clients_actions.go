@@ -126,6 +126,11 @@ func (p *Panel) handleClientRotate(w http.ResponseWriter, r *http.Request, id st
 		writeErr(w, http.StatusNotFound, "客户端不存在")
 		return
 	}
+	if sub := p.findSubscriptionByClientLocked(LocalLineID, id); sub != nil {
+		p.mu.Unlock()
+		writeErr(w, http.StatusConflict, "客户端已关联订阅「"+sub.Name+"」，不能单独重置凭据，请在订阅中管理")
+		return
+	}
 	old := *c
 	p.snapshotBefore("重置客户端凭据 " + old.Name)
 	c.ID = newUUID()

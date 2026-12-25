@@ -34,9 +34,12 @@ type Settings struct {
 	// DefaultGroupName is the fallback subscription group name for clients that
 	// don't set their own GroupName. Empty means fall back to the client name.
 	DefaultGroupName string `json:"default_group_name,omitempty"`
-	XrayBin          string `json:"xray_bin"`
-	XrayConfig       string `json:"xray_config"`
-	APIPort          int    `json:"api_port"`
+	// LineName is the display name of the local line when this panel acts as
+	// the master (e.g. "oc"). Empty means "本机".
+	LineName   string `json:"line_name,omitempty"`
+	XrayBin    string `json:"xray_bin"`
+	XrayConfig string `json:"xray_config"`
+	APIPort    int    `json:"api_port"`
 }
 
 // ShareInfo holds the client-side parameters used to build share links.
@@ -142,7 +145,11 @@ type Client struct {
 	// SortOrder controls manual display order (smaller first). Pinned clients
 	// are always shown before unpinned ones; SortOrder orders within each group.
 	SortOrder int64 `json:"sort_order,omitempty"`
-	CreatedAt int64 `json:"created_at"`
+	// SubscriptionName is display/management metadata on a node client showing
+	// which master subscription owns it. The master is the source of truth for
+	// bindings; node-local state only carries the label for emergency panels.
+	SubscriptionName string `json:"subscription_name,omitempty"`
+	CreatedAt        int64  `json:"created_at"`
 }
 
 // Status returns one of: active, disabled, expired, quota.
@@ -174,6 +181,13 @@ type State struct {
 	Inbounds []*InboundDef   `json:"inbounds"`
 	Clients  []*Client       `json:"clients"`
 	Advanced *AdvancedConfig `json:"advanced,omitempty"`
+	// Role is the persisted runtime role: ""/"standalone" (full panel) or
+	// "node" (long-poll slave agent). Empty is treated as standalone.
+	Role string `json:"role,omitempty"`
+	// Node holds slave credentials when this instance is/was a managed node.
+	Node *NodeConfig `json:"node,omitempty"`
+	// Federation holds master-side remote nodes, subscriptions and command queue.
+	Federation *Federation `json:"federation,omitempty"`
 }
 
 type Panel struct {
@@ -191,6 +205,18 @@ type Panel struct {
 	speedDown int64
 	speedAt   int64 // unix time of last rate sample
 	speedInit bool
+
+	// Master/node coordination runtime state (not persisted).
+	masterMu   sync.Mutex
+	fedOpMu    sync.Mutex
+	cmdWaiters map[string]chan NodeCommandResult
+	cmdResults map[string]NodeCommandResult
+	pollLocks  map[string]*sync.Mutex
+	nowFunc    func() time.Time
+
+	// Node runtime configuration (not persisted; secrets live in State.Node).
+	nodeMasterURL string
+	nodeJoinToken string
 }
 
 func randomBytes(n int) []byte {
@@ -227,6 +253,7 @@ func defaultSettings() Settings {
 
 func normalizeSettings(s *Settings) {
 	s.DefaultGroupName = strings.TrimSpace(s.DefaultGroupName)
+	s.LineName = strings.TrimSpace(s.LineName)
 	s.PanelBasePath = "/" + trimSlashes(s.PanelBasePath)
 	if s.PanelBasePath == "/" {
 		s.PanelBasePath = ""
@@ -273,7 +300,9 @@ func loadState(path string) (*State, error) {
 	normalizeClientOrder(st.Clients)
 	for _, c := range st.Clients {
 		normalizeClientReset(c)
+		c.SubscriptionName = strings.TrimSpace(c.SubscriptionName)
 	}
+	normalizeFederation(&st)
 	return &st, nil
 }
 

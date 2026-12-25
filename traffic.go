@@ -357,7 +357,10 @@ func (t *TrafficStore) Query(clientIDs []string, rangeKey string, now time.Time)
 	return points, total
 }
 
-// handleTraffic serves GET /api/traffic?range=1d|3d|7d|30d|month|months&client=all|<id>.
+// handleTraffic serves
+// GET /api/traffic?range=1d|3d|7d|30d|month|months&line=all|<lineID>&client=all|<id>.
+// Data aggregates the local master line and every remote node line. Remote
+// client history is accumulated on the master from node report increments.
 func (p *Panel) handleTraffic(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
@@ -374,56 +377,140 @@ func (p *Panel) handleTraffic(w http.ResponseWriter, r *http.Request) {
 	default:
 		rangeKey = "1d"
 	}
-	clientParam := q.Get("client")
+	lineParam := strings.TrimSpace(q.Get("line"))
+	if lineParam == "" {
+		lineParam = "all"
+	}
+	clientParam := strings.TrimSpace(q.Get("client"))
 	if clientParam == "" {
 		clientParam = "all"
 	}
 
 	now := time.Now()
-	type clientInfo struct{ id, name string }
+	type trafficClientRef struct {
+		id, name, lineID, lineName, lineType string
+	}
+	type trafficLineRef struct {
+		id, name, lineType, host string
+		online, conflict         bool
+		xray                     XrayStatus
+		clientIDs                []string
+	}
+	lines := make([]trafficLineRef, 0, 2)
+	clients := make([]trafficClientRef, 0, len(p.State.Clients)+4)
+
 	p.mu.Lock()
-	clients := make([]clientInfo, 0, len(p.State.Clients))
+	localName := p.effectiveLineNameLocked()
+	localLine := trafficLineRef{
+		id: LocalLineID, name: localName, lineType: "local",
+		host: nodeHostForSettings(p.State.Settings), online: true,
+		xray: p.xray.Status(),
+	}
 	for _, c := range orderedClients(p.State.Clients) {
-		clients = append(clients, clientInfo{c.ID, c.Name})
+		if c == nil {
+			continue
+		}
+		localLine.clientIDs = append(localLine.clientIDs, c.ID)
+		clients = append(clients, trafficClientRef{c.ID, c.Name, LocalLineID, localName, "local"})
+	}
+	lines = append(lines, localLine)
+	if p.State.Federation != nil {
+		for _, n := range p.State.Federation.Nodes {
+			if n == nil {
+				continue
+			}
+			nl := trafficLineRef{
+				id: n.ID, name: strings.TrimSpace(n.Name), lineType: "node",
+				host: nodeHostForNode(n), online: nodeOnline(n, now.Unix()),
+				conflict: n.Conflict, xray: n.Xray,
+			}
+			for _, c := range orderedClients(n.Clients) {
+				if c == nil {
+					continue
+				}
+				nl.clientIDs = append(nl.clientIDs, c.ID)
+				clients = append(clients, trafficClientRef{c.ID, c.Name, n.ID, nl.name, "node"})
+			}
+			lines = append(lines, nl)
+		}
 	}
 	p.mu.Unlock()
 
-	ids := make([]string, 0, len(clients))
-	if clientParam == "all" {
-		for _, c := range clients {
-			ids = append(ids, c.id)
+	lineExists := false
+	for _, ln := range lines {
+		if ln.id == lineParam {
+			lineExists = true
+			break
 		}
-	} else {
+	}
+	if lineParam != "all" && !lineExists {
+		writeErr(w, http.StatusBadRequest, "线路不存在")
+		return
+	}
+
+	filterClients := make([]trafficClientRef, 0, len(clients))
+	for _, c := range clients {
+		if lineParam == "all" || c.lineID == lineParam {
+			filterClients = append(filterClients, c)
+		}
+	}
+	if clientParam != "all" {
 		found := false
-		for _, c := range clients {
+		for _, c := range filterClients {
 			if c.id == clientParam {
 				found = true
 				break
 			}
 		}
 		if !found {
-			writeErr(w, http.StatusBadRequest, "客户端不存在")
+			writeErr(w, http.StatusBadRequest, "客户端不存在或不在所选线路")
 			return
 		}
-		ids = []string{clientParam}
 	}
 
+	ids := make([]string, 0, len(filterClients))
+	if clientParam == "all" {
+		for _, c := range filterClients {
+			ids = append(ids, c.id)
+		}
+	} else {
+		ids = []string{clientParam}
+	}
 	points, total := p.traffic.Query(ids, rangeKey, now)
 	monthly, _ := p.traffic.Query(ids, "months", now)
 
-	rows := make([]map[string]any, 0, len(clients))
-	for _, c := range clients {
+	rows := make([]map[string]any, 0, len(filterClients))
+	for _, c := range filterClients {
 		_, s := p.traffic.Query([]string{c.id}, rangeKey, now)
 		_, ms := p.traffic.Query([]string{c.id}, "month", now)
 		rows = append(rows, map[string]any{
 			"id": c.id, "name": c.name,
+			"line_id": c.lineID, "line_name": c.lineName, "line_type": c.lineType,
 			"up": s.Up, "down": s.Down, "total": s.Up + s.Down,
 			"month_total": ms.Up + ms.Down,
 		})
 	}
 
+	lineRows := make([]map[string]any, 0, len(lines))
+	for _, ln := range lines {
+		_, ls := p.traffic.Query(ln.clientIDs, rangeKey, now)
+		_, lms := p.traffic.Query(ln.clientIDs, "month", now)
+		active := 0
+		if len(ln.clientIDs) > 0 {
+			active = len(ln.clientIDs)
+		}
+		lineRows = append(lineRows, map[string]any{
+			"id": ln.id, "name": ln.name, "line_type": ln.lineType, "host": ln.host,
+			"online": ln.online, "conflict": ln.conflict, "xray": ln.xray,
+			"client_count": active,
+			"up":           ls.Up, "down": ls.Down, "total": ls.Up + ls.Down,
+			"month_total": lms.Up + lms.Down,
+		})
+	}
+
 	writeJSON(w, http.StatusOK, map[string]any{
 		"range":  rangeKey,
+		"line":   lineParam,
 		"client": clientParam,
 		"now":    now.Unix(),
 		"points": points,
@@ -431,6 +518,7 @@ func (p *Panel) handleTraffic(w http.ResponseWriter, r *http.Request) {
 			"up": total.Up, "down": total.Down, "total": total.Up + total.Down,
 		},
 		"clients": rows,
+		"lines":   lineRows,
 		"monthly": monthly,
 	})
 }

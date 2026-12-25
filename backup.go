@@ -365,14 +365,39 @@ func prepareRestoredState(st *State, cur Settings) error {
 	normalizeClientOrder(st.Clients)
 	normalizeFederation(st)
 	if st.Federation != nil {
+		seenNodeID := map[string]bool{}
+		seenNodeName := map[string]bool{}
 		for _, n := range st.Federation.Nodes {
 			if n == nil {
 				continue
 			}
-			if strings.TrimSpace(n.ID) == "" || !validGroupName(n.Name) {
+			if n.ID == "" || !validGroupName(n.Name) {
 				return errors.New("备份中的从端节点配置无效")
 			}
+			if seenNodeID[n.ID] {
+				return errors.New("备份中的从端节点 ID 重复")
+			}
+			if seenNodeName[n.Name] {
+				return errors.New("备份中的从端线路名称重复")
+			}
+			seenNodeID[n.ID] = true
+			seenNodeName[n.Name] = true
+			if (n.JoinedAt != 0 || n.KnownHash != "") && n.SecretHash == "" {
+				return fmt.Errorf("备份中的从端线路「%s」缺少认证凭据", n.Name)
+			}
+			// Restoring a backup starts a fresh control session with each node.
+			// Stale in-flight commands and live conflict snapshots must not be
+			// replayed against the running node.
+			n.InflightCommandID = ""
+			n.InflightSince = 0
+			n.LiveReport = nil
+			n.Conflict = false
+			n.LastSeen = 0
+			n.Notify = nil
 		}
+		seenSubID := map[string]bool{}
+		seenSubName := map[string]bool{}
+		seenSubToken := map[string]bool{}
 		for _, sub := range st.Federation.Subscriptions {
 			if sub == nil {
 				continue
@@ -380,13 +405,67 @@ func prepareRestoredState(st *State, cur Settings) error {
 			if !validSubscriptionName(sub.Name) || sub.Token == "" || sub.ID == "" {
 				return errors.New("备份中的订阅配置无效")
 			}
+			if seenSubID[sub.ID] || seenSubName[sub.Name] || seenSubToken[sub.Token] {
+				return errors.New("备份中的订阅 ID、名称或 token 重复")
+			}
+			seenSubID[sub.ID] = true
+			seenSubName[sub.Name] = true
+			seenSubToken[sub.Token] = true
 		}
+		// Never replay commands captured in an older backup after restore.
+		st.Federation.Commands = nil
 	}
 
 	if _, err := buildXrayConfig(st); err != nil {
 		return fmt.Errorf("Xray 配置校验失败: %w", err)
 	}
 	return nil
+}
+
+// reconcileLocalSubscriptionBindingsLocked keeps master-side subscription
+// records consistent with the local client list after a restore. Remote lines
+// are left untouched; a local binding is rebound by name when the UUID changed
+// or dropped if the client no longer exists.
+func (p *Panel) reconcileLocalSubscriptionBindingsLocked() {
+	if p.State == nil || p.State.Federation == nil {
+		return
+	}
+	bound := map[string]string{}
+	for _, sub := range p.State.Federation.Subscriptions {
+		if sub == nil {
+			continue
+		}
+		group := subscriptionEffectiveGroup(sub)
+		kept := make([]*SubscriptionLine, 0, len(sub.Lines))
+		for _, ln := range sub.Lines {
+			if ln == nil {
+				continue
+			}
+			if ln.LineID != LocalLineID {
+				kept = append(kept, ln)
+				continue
+			}
+			c := p.findClientLocked(ln.ClientID)
+			if c == nil && ln.ClientName != "" {
+				c = findClientByName(p.State.Clients, ln.ClientName)
+			}
+			if c == nil {
+				continue
+			}
+			ln.ClientID = c.ID
+			ln.ClientName = c.Name
+			c.SubscriptionName = sub.Name
+			c.GroupName = group
+			bound[c.ID] = sub.Name
+			kept = append(kept, ln)
+		}
+		sub.Lines = kept
+	}
+	for _, c := range p.State.Clients {
+		if c != nil && c.SubscriptionName != "" && bound[c.ID] == "" {
+			c.SubscriptionName = ""
+		}
+	}
 }
 
 // carryRuntimeIdentity keeps the running process role and node credentials
@@ -508,6 +587,7 @@ func (p *Panel) handleBackupRestore(w http.ResponseWriter, r *http.Request) {
 		oldTraffic = p.traffic.Snapshot()
 	}
 	p.State = next
+	p.reconcileLocalSubscriptionBindingsLocked()
 	if err := p.saveLocked(); err != nil {
 		p.State = old
 		p.mu.Unlock()
@@ -570,7 +650,7 @@ func (p *Panel) handleSnapshots(w http.ResponseWriter, r *http.Request) {
 func (p *Panel) handleSnapshotItem(w http.ResponseWriter, r *http.Request) {
 	rest := strings.TrimPrefix(r.URL.Path, "/api/snapshots/")
 	parts := strings.SplitN(rest, "/", 2)
-	if len(parts) != 2 || parts[1] != "restore" {
+	if len(parts) != 2 || (parts[1] != "restore" && parts[1] != "delete") {
 		writeErr(w, http.StatusNotFound, "unknown action")
 		return
 	}
@@ -579,6 +659,22 @@ func (p *Panel) handleSnapshotItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := parts[0]
+	if parts[1] == "delete" {
+		if !snapshotIDRe.MatchString(id) {
+			writeErr(w, http.StatusBadRequest, "快照 ID 无效")
+			return
+		}
+		if err := os.Remove(filepath.Join(p.snapshotDir(), id+".json")); err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				writeErr(w, http.StatusNotFound, "快照不存在")
+				return
+			}
+			writeErr(w, http.StatusInternalServerError, "删除快照失败: "+err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "snapshots": p.listSnapshots()})
+		return
+	}
 	snap, err := p.loadSnapshot(id)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
@@ -601,6 +697,7 @@ func (p *Panel) handleSnapshotItem(w http.ResponseWriter, r *http.Request) {
 	p.snapshotBefore("回滚前自动快照")
 	old := p.State
 	p.State = next
+	p.reconcileLocalSubscriptionBindingsLocked()
 	if err := p.saveLocked(); err != nil {
 		p.State = old
 		p.mu.Unlock()

@@ -415,6 +415,53 @@ func (p *Panel) handleOverview(w http.ResponseWriter, r *http.Request) {
 			"subscription_name": subName,
 		})
 	}
+	nodes := make([]map[string]any, 0)
+	if p.State.Federation != nil {
+		for _, n := range p.State.Federation.Nodes {
+			if n == nil {
+				continue
+			}
+			nodeLineName := strings.TrimSpace(n.Name)
+			if nodeLineName == "" {
+				nodeLineName = n.ID
+			}
+			nodeInNames := map[string]string{}
+			for _, in := range n.Inbounds {
+				if in != nil {
+					nodeInNames[in.Key] = in.Name
+				}
+			}
+			ncViews := make([]map[string]any, 0, len(n.Clients))
+			for _, c := range orderedClients(n.Clients) {
+				subName := strings.TrimSpace(c.SubscriptionName)
+				groupEffective := strings.TrimSpace(c.GroupName)
+				if sub := p.findSubscriptionByClientLocked(n.ID, c.ID); sub != nil {
+					subName = sub.Name
+					groupEffective = subscriptionEffectiveGroup(sub)
+				}
+				ncViews = append(ncViews, map[string]any{
+					"id": c.ID, "name": c.Name, "inbound": c.Inbound,
+					"inbound_name": nodeInNames[c.Inbound],
+					"enable":       c.Enable, "status": c.Status(now),
+					"expire_at": c.ExpireAt, "quota_bytes": c.QuotaBytes,
+					"used_up": c.UsedUp, "used_down": c.UsedDown, "used_total": c.UsedUp + c.UsedDown,
+					"group_name": c.GroupName, "group_effective": groupEffective,
+					"alias_effective": nodeLineName, "subscription_name": subName,
+					"reset_period": c.ResetPeriod, "last_reset_at": c.LastResetAt,
+					"line_id": n.ID, "line_name": nodeLineName,
+				})
+			}
+			nodes = append(nodes, map[string]any{
+				"id": n.ID, "name": nodeLineName,
+				"node_host": nodeHostForNode(n),
+				"online":    nodeOnline(n, now), "conflict": n.Conflict,
+				"xray": n.Xray, "last_seen": n.LastSeen,
+				"hostname": n.Hostname, "agent_version": n.AgentVersion,
+				"line_id": n.ID, "line_name": nodeLineName,
+				"clients": ncViews,
+			})
+		}
+	}
 	role := p.State.Role
 	if role == "" {
 		role = RoleStandalone
@@ -436,11 +483,12 @@ func (p *Panel) handleOverview(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"xray": map[string]any{
 			"running": xs.Running, "version": xs.Version, "started_at": xs.StartedAt,
-			"pid": xs.PID, "logs": p.xray.Logs(),
+			"pid": xs.PID, "logs": p.xray.LogsTail(500),
 		},
 		"settings":    settings,
 		"inbounds":    inbounds,
 		"clients":     views,
+		"nodes":       nodes,
 		"speed":       speed,
 		"server_time": now,
 	})

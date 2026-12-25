@@ -7,11 +7,25 @@ import (
 	"io"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
 
 // ---- runtime helpers -------------------------------------------------------
+
+func nodeHostForNode(n *Node) string {
+	if n == nil {
+		return ""
+	}
+	if h := strings.TrimSpace(n.NodeHostEffective); h != "" {
+		return h
+	}
+	if h := strings.TrimSpace(n.NodeHost); h != "" {
+		return h
+	}
+	return strings.TrimSpace(n.Hostname)
+}
 
 func (p *Panel) nodeNotifyLocked(n *Node) chan struct{} {
 	if n.Notify == nil {
@@ -240,10 +254,58 @@ func sanitizeNodeReport(rep *NodeReport) *NodeReport {
 	return &out
 }
 
-func (p *Panel) applyReportCacheLocked(n *Node, report *NodeReport) {
-	if n == nil || report == nil {
+// diffReportUsage compares the previous cached client counters with a fresh
+// node report and returns per-client positive deltas for the master-side
+// aggregated traffic history.
+func diffReportUsage(oldClients, reportClients []*Client) map[string][2]int64 {
+	if len(oldClients) == 0 || len(reportClients) == 0 {
+		return nil
+	}
+	oldByID := make(map[string]*Client, len(oldClients))
+	for _, c := range oldClients {
+		if c != nil {
+			oldByID[c.ID] = c
+		}
+	}
+	var out map[string][2]int64
+	for _, c := range reportClients {
+		if c == nil {
+			continue
+		}
+		old := oldByID[c.ID]
+		if old == nil {
+			continue
+		}
+		up := c.UsedUp - old.UsedUp
+		down := c.UsedDown - old.UsedDown
+		if up < 0 || down < 0 {
+			// Counter reset on the node; skip this sample instead of
+			// subtracting history.
+			continue
+		}
+		if up == 0 && down == 0 {
+			continue
+		}
+		if out == nil {
+			out = map[string][2]int64{}
+		}
+		out[c.ID] = [2]int64{up, down}
+	}
+	return out
+}
+
+func (p *Panel) recordRemoteTrafficDeltas(deltas map[string][2]int64) {
+	if len(deltas) == 0 || p.traffic == nil {
 		return
 	}
+	p.traffic.AddBatch(p.now().Unix(), deltas)
+}
+
+func (p *Panel) applyReportCacheLocked(n *Node, report *NodeReport) map[string][2]int64 {
+	if n == nil || report == nil {
+		return nil
+	}
+	deltas := diffReportUsage(n.Clients, report.Clients)
 	oldByID := map[string]*Client{}
 	for _, c := range n.Clients {
 		if c != nil {
@@ -294,16 +356,17 @@ func (p *Panel) applyReportCacheLocked(n *Node, report *NodeReport) {
 	normalizeClientOrder(next)
 	n.Clients = next
 	p.prunePendingDeletesLocked(n)
+	return deltas
 }
 
 // acceptReportAsKnownLocked makes the report the new authoritative cache.
 // Used for the first report, command results, conflict resolution and cases
 // where the node proves it matches the master's known hash.
-func (p *Panel) acceptReportAsKnownLocked(n *Node, report *NodeReport, now int64) {
+func (p *Panel) acceptReportAsKnownLocked(n *Node, report *NodeReport, now int64) map[string][2]int64 {
 	if n == nil || report == nil {
-		return
+		return nil
 	}
-	p.applyReportCacheLocked(n, report)
+	deltas := p.applyReportCacheLocked(n, report)
 	n.KnownHash = report.StateHash
 	n.Conflict = false
 	n.LiveReport = nil
@@ -323,6 +386,7 @@ func (p *Panel) acceptReportAsKnownLocked(n *Node, report *NodeReport, now int64
 	n.InflightCommandID = ""
 	n.InflightSince = 0
 	p.prunePendingDeletesLocked(n)
+	return deltas
 }
 
 func (p *Panel) prunePendingDeletesLocked(n *Node) {
@@ -352,9 +416,9 @@ func (p *Panel) prunePendingDeletesLocked(n *Node) {
 }
 
 // ingestNodeReportLocked processes a status report and detects local divergence.
-func (p *Panel) ingestNodeReportLocked(n *Node, report *NodeReport, now int64) {
+func (p *Panel) ingestNodeReportLocked(n *Node, report *NodeReport, now int64) map[string][2]int64 {
 	if n == nil || report == nil {
-		return
+		return nil
 	}
 	n.LastSeen = now
 	if report.Hostname != "" {
@@ -369,28 +433,26 @@ func (p *Panel) ingestNodeReportLocked(n *Node, report *NodeReport, now int64) {
 	}
 
 	if n.KnownHash == "" {
-		p.acceptReportAsKnownLocked(n, report, now)
-		return
+		return p.acceptReportAsKnownLocked(n, report, now)
 	}
 	if n.Conflict {
 		if report.StateHash == n.KnownHash {
-			p.acceptReportAsKnownLocked(n, report, now)
-			return
+			return p.acceptReportAsKnownLocked(n, report, now)
 		}
 		n.LiveReport = report
-		return
+		return nil
 	}
 	if report.StateHash == n.KnownHash {
-		p.applyReportCacheLocked(n, report)
+		deltas := p.applyReportCacheLocked(n, report)
 		n.LastError = ""
 		n.LiveReport = nil
-		return
+		return deltas
 	}
 	// A command we just sent may be applied on the node before its result
 	// arrives; don't flag conflict during that short window.
 	if n.InflightCommandID != "" && now-n.InflightSince < 30 {
 		n.LiveReport = report
-		return
+		return nil
 	}
 	if n.InflightCommandID != "" {
 		if cmd := p.findCommandLocked(n.InflightCommandID); cmd != nil && (cmd.Status == cmdStatusSent || cmd.Status == cmdStatusPending) {
@@ -404,6 +466,7 @@ func (p *Panel) ingestNodeReportLocked(n *Node, report *NodeReport, now int64) {
 	n.Conflict = true
 	n.LiveReport = report
 	n.LastError = "节点本地状态与主控记录不一致，请选择以从端为准或以主控为准"
+	return nil
 }
 
 func reconcileRemoteSubscriptionsLocked(p *Panel, n *Node, report *NodeReport) {
@@ -744,16 +807,27 @@ func (p *Panel) handleNodeCreate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (p *Panel) handleNodeItem(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
-		return
-	}
 	rest := strings.TrimPrefix(r.URL.Path, "/api/nodes/")
 	parts := strings.SplitN(rest, "/", 2)
 	id := parts[0]
 	action := ""
 	if len(parts) == 2 {
 		action = parts[1]
+	}
+	switch action {
+	case "global-config":
+		p.handleNodeGlobalConfig(w, r, id)
+		return
+	case "inbounds":
+		p.handleNodeInbounds(w, r, id)
+		return
+	case "logs":
+		p.handleNodeLogs(w, r, id)
+		return
+	}
+	if r.Method != http.MethodPost {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
 	}
 	switch action {
 	case "join-token":
@@ -775,6 +849,197 @@ func (p *Panel) handleNodeItem(w http.ResponseWriter, r *http.Request) {
 		}
 		writeErr(w, http.StatusNotFound, "unknown action")
 	}
+}
+
+func (p *Panel) checkNodeOnlineForCommand(w http.ResponseWriter, id string) bool {
+	p.mu.Lock()
+	n := p.findNodeLocked(id)
+	if n == nil {
+		p.mu.Unlock()
+		writeErr(w, http.StatusNotFound, "节点不存在")
+		return false
+	}
+	name := n.Name
+	conflict := n.Conflict
+	online := nodeOnline(n, p.now().Unix())
+	p.mu.Unlock()
+	if conflict {
+		writeErr(w, http.StatusConflict, "线路「"+name+"」存在状态冲突，请先处理冲突")
+		return false
+	}
+	if !online {
+		writeErr(w, http.StatusConflict, "线路「"+name+"」当前离线，无法执行实时操作")
+		return false
+	}
+	return true
+}
+
+func (p *Panel) handleNodeGlobalConfig(w http.ResponseWriter, r *http.Request, id string) {
+	if !p.checkNodeOnlineForCommand(w, id) {
+		return
+	}
+	if r.Method == http.MethodGet {
+		res, timedOut, err := p.runNodeCommand(id, cmdGetConfig, getConfigPayload{Section: "global"}, 8*time.Second)
+		if err != nil {
+			writeErr(w, http.StatusBadGateway, err.Error())
+			return
+		}
+		if timedOut {
+			writeErr(w, http.StatusGatewayTimeout, "从端响应超时，请稍后重试")
+			return
+		}
+		if !res.OK {
+			writeErr(w, http.StatusBadGateway, res.Error)
+			return
+		}
+		if len(res.Data) == 0 {
+			writeErr(w, http.StatusBadGateway, "从端未返回配置数据")
+			return
+		}
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = w.Write(res.Data)
+		return
+	}
+	if r.Method != http.MethodPost {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 512*1024))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "读取请求失败")
+		return
+	}
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(body, &obj); err != nil {
+		writeErr(w, http.StatusBadRequest, "需要 JSON 对象，包含 log / dns / routing / outbounds")
+		return
+	}
+	res, timedOut, err := p.runNodeCommand(id, cmdSetGlobalConfig, json.RawMessage(body), 12*time.Second)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	if timedOut {
+		writeErr(w, http.StatusGatewayTimeout, "从端执行超时，命令可能稍后生效，请刷新确认")
+		return
+	}
+	if !res.OK {
+		writeErr(w, http.StatusBadRequest, res.Error)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (p *Panel) handleNodeInbounds(w http.ResponseWriter, r *http.Request, id string) {
+	if !p.checkNodeOnlineForCommand(w, id) {
+		return
+	}
+	if r.Method == http.MethodGet {
+		res, timedOut, err := p.runNodeCommand(id, cmdGetConfig, getConfigPayload{Section: "inbounds"}, 8*time.Second)
+		if err != nil {
+			writeErr(w, http.StatusBadGateway, err.Error())
+			return
+		}
+		if timedOut {
+			writeErr(w, http.StatusGatewayTimeout, "从端响应超时，请稍后重试")
+			return
+		}
+		if !res.OK {
+			writeErr(w, http.StatusBadGateway, res.Error)
+			return
+		}
+		if len(res.Data) == 0 {
+			writeErr(w, http.StatusBadGateway, "从端未返回配置数据")
+			return
+		}
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = w.Write(res.Data)
+		return
+	}
+	if r.Method != http.MethodPost {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 512*1024))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "读取请求失败")
+		return
+	}
+	var arr []json.RawMessage
+	if err := json.Unmarshal(body, &arr); err != nil {
+		writeErr(w, http.StatusBadRequest, "需要 JSON 数组（入站定义列表）")
+		return
+	}
+	res, timedOut, err := p.runNodeCommand(id, cmdSetInbounds, json.RawMessage(body), 12*time.Second)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	if timedOut {
+		writeErr(w, http.StatusGatewayTimeout, "从端执行超时，命令可能稍后生效，请刷新确认")
+		return
+	}
+	if !res.OK {
+		writeErr(w, http.StatusBadRequest, res.Error)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (p *Panel) handleNodeLogs(w http.ResponseWriter, r *http.Request, id string) {
+	if r.Method != http.MethodGet && r.Method != http.MethodPost {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if !p.checkNodeOnlineForCommand(w, id) {
+		return
+	}
+	lines := 200
+	if raw := strings.TrimSpace(r.URL.Query().Get("lines")); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+			lines = n
+		}
+	}
+	if lines > 500 {
+		lines = 500
+	}
+	level := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("level")))
+	if level == "" {
+		level = "all"
+	}
+	if level != "all" && level != "warn" && level != "error" {
+		writeErr(w, http.StatusBadRequest, "level 仅支持 all / warn / error")
+		return
+	}
+	res, timedOut, err := p.runNodeCommand(id, cmdGetLogs, getLogsPayload{Lines: lines, Level: level}, 8*time.Second)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	if timedOut {
+		writeErr(w, http.StatusGatewayTimeout, "获取从端日志超时，请稍后重试")
+		return
+	}
+	if !res.OK {
+		writeErr(w, http.StatusBadGateway, res.Error)
+		return
+	}
+	var data nodeLogsResponse
+	if err := json.Unmarshal(res.Data, &data); err != nil {
+		writeErr(w, http.StatusBadGateway, "从端返回的日志数据无效")
+		return
+	}
+	if data.Logs == nil {
+		data.Logs = []string{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"node_id": id, "logs": data.Logs, "running": data.Running,
+		"version": data.Version, "started_at": data.StartedAt,
+		"buffered_lines": data.BufferedLines, "level": data.Level,
+		"requested": data.Requested, "fetched_at": p.now().Unix(),
+	})
 }
 
 func (p *Panel) handleNodeRegenerateJoinToken(w http.ResponseWriter, r *http.Request, id string) {
@@ -974,7 +1239,7 @@ func (p *Panel) handleNodeResolve(w http.ResponseWriter, r *http.Request, id str
 	}
 	if choice == "remote" {
 		rep := sanitizeNodeReport(n.LiveReport)
-		p.acceptReportAsKnownLocked(n, rep, now)
+		deltas := p.acceptReportAsKnownLocked(n, rep, now)
 		reconcileRemoteSubscriptionsLocked(p, n, rep)
 		if err := p.saveLocked(); err != nil {
 			p.mu.Unlock()
@@ -982,6 +1247,7 @@ func (p *Panel) handleNodeResolve(w http.ResponseWriter, r *http.Request, id str
 			return
 		}
 		p.mu.Unlock()
+		p.recordRemoteTrafficDeltas(deltas)
 		p.processPendingDeletes(id)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "choice": "remote"})
 		return
@@ -1163,7 +1429,7 @@ func (p *Panel) handleNodeStatus(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnauthorized, "节点不存在")
 		return
 	}
-	p.ingestNodeReportLocked(n, repPtr, now)
+	deltas := p.ingestNodeReportLocked(n, repPtr, now)
 	conflict := n.Conflict
 	if !conflict {
 		reconcileRemoteSubscriptionsLocked(p, n, repPtr)
@@ -1178,6 +1444,7 @@ func (p *Panel) handleNodeStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p.mu.Unlock()
+	p.recordRemoteTrafficDeltas(deltas)
 	if !conflict {
 		p.processPendingDeletes(nodeID)
 	}
@@ -1284,6 +1551,7 @@ func (p *Panel) handleNodeResult(w http.ResponseWriter, r *http.Request) {
 	res.Report = sanitizeNodeReport(res.Report)
 	now := p.now().Unix()
 	shouldProcessDeletes := false
+	var deltas map[string][2]int64
 
 	p.mu.Lock()
 	n := p.findNodeLocked(nodeID)
@@ -1309,7 +1577,7 @@ func (p *Panel) handleNodeResult(w http.ResponseWriter, r *http.Request) {
 		cmd.Status = cmdStatusDone
 		cmd.Error = ""
 		if res.Report != nil {
-			p.acceptReportAsKnownLocked(n, res.Report, now)
+			deltas = p.acceptReportAsKnownLocked(n, res.Report, now)
 			reconcileRemoteSubscriptionsLocked(p, n, res.Report)
 			shouldProcessDeletes = true
 		} else if n.InflightCommandID == cmd.ID {
@@ -1320,7 +1588,7 @@ func (p *Panel) handleNodeResult(w http.ResponseWriter, r *http.Request) {
 		cmd.Status = cmdStatusFailed
 		cmd.Error = strings.TrimSpace(res.Error)
 		if res.Report != nil {
-			p.ingestNodeReportLocked(n, res.Report, now)
+			deltas = p.ingestNodeReportLocked(n, res.Report, now)
 		}
 		if n.InflightCommandID == cmd.ID {
 			n.InflightCommandID = ""
@@ -1344,6 +1612,7 @@ func (p *Panel) handleNodeResult(w http.ResponseWriter, r *http.Request) {
 		res.Error = cmd.Error
 	}
 	p.resolveCommandWaiter(res)
+	p.recordRemoteTrafficDeltas(deltas)
 	if shouldProcessDeletes && !n.Conflict {
 		p.processPendingDeletes(nodeID)
 	}

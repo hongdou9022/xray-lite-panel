@@ -421,7 +421,7 @@ func (p *Panel) executeNodeCommand(cmd *NodeCommand) NodeCommandResult {
 		rep := p.buildNodeReport()
 		return NodeCommandResult{CommandID: cmd.ID, OK: true, Report: &rep}
 	}
-	err := p.applyNodeCommand(cmd)
+	data, err := p.applyNodeCommandData(cmd)
 	now := p.now().Unix()
 	p.mu.Lock()
 	p.markCommandCompletedLocked(cmd.ID, now)
@@ -431,27 +431,266 @@ func (p *Panel) executeNodeCommand(cmd *NodeCommand) NodeCommandResult {
 	res := NodeCommandResult{CommandID: cmd.ID, OK: err == nil, Report: &rep}
 	if err != nil {
 		res.Error = err.Error()
+	} else if len(data) > 0 {
+		res.Data = data
 	}
 	return res
 }
 
 func (p *Panel) applyNodeCommand(cmd *NodeCommand) error {
+	_, err := p.applyNodeCommandData(cmd)
+	return err
+}
+
+func (p *Panel) applyNodeCommandData(cmd *NodeCommand) (json.RawMessage, error) {
+	if cmd == nil {
+		return nil, errors.New("空命令")
+	}
 	switch cmd.Type {
 	case cmdCreateClient:
-		return p.nodeCreateClient(cmd.Payload)
+		return nil, p.nodeCreateClient(cmd.Payload)
 	case cmdUpdateClient:
-		return p.nodeUpdateClient(cmd.Payload)
+		return nil, p.nodeUpdateClient(cmd.Payload)
 	case cmdDeleteClient:
-		return p.nodeDeleteClient(cmd.Payload)
+		return nil, p.nodeDeleteClient(cmd.Payload)
 	case cmdSetClientSubscription:
-		return p.nodeSetClientSubscription(cmd.Payload)
+		return nil, p.nodeSetClientSubscription(cmd.Payload)
 	case cmdReplaceClients:
-		return p.nodeReplaceClients(cmd.Payload)
+		return nil, p.nodeReplaceClients(cmd.Payload)
 	case "client_action":
-		return p.nodeClientAction(cmd.Payload)
+		return nil, p.nodeClientAction(cmd.Payload)
+	case cmdGetConfig:
+		return p.nodeGetConfig(cmd.Payload)
+	case cmdSetGlobalConfig:
+		return nil, p.nodeSetGlobalConfig(cmd.Payload)
+	case cmdSetInbounds:
+		return nil, p.nodeSetInbounds(cmd.Payload)
+	case cmdGetLogs:
+		return p.nodeGetLogs(cmd.Payload)
 	default:
-		return fmt.Errorf("未知命令类型: %s", cmd.Type)
+		return nil, fmt.Errorf("未知命令类型: %s", cmd.Type)
 	}
+}
+
+func (p *Panel) nodeGetConfig(raw json.RawMessage) (json.RawMessage, error) {
+	var pl getConfigPayload
+	if err := json.Unmarshal(raw, &pl); err != nil {
+		return nil, fmt.Errorf("命令参数无效: %w", err)
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	switch strings.TrimSpace(pl.Section) {
+	case "global":
+		cfg, err := buildXrayConfig(p.State)
+		if err != nil {
+			return nil, err
+		}
+		over := map[string]bool{}
+		if p.State.Advanced != nil {
+			over["log"] = len(p.State.Advanced.Log) > 0
+			over["dns"] = len(p.State.Advanced.DNS) > 0
+			over["routing"] = len(p.State.Advanced.Routing) > 0
+			over["outbounds"] = len(p.State.Advanced.Outbounds) > 0
+		}
+		return json.Marshal(map[string]any{
+			"config": map[string]any{
+				"log": cfg["log"], "dns": cfg["dns"], "routing": cfg["routing"], "outbounds": cfg["outbounds"],
+			},
+			"overridden": over,
+		})
+	case "inbounds":
+		return json.Marshal(p.State.Inbounds)
+	default:
+		return nil, errors.New("未知配置分区")
+	}
+}
+
+func (p *Panel) nodeSetGlobalConfig(raw json.RawMessage) error {
+	var req struct {
+		Reset     bool            `json:"reset"`
+		Log       json.RawMessage `json:"log"`
+		DNS       json.RawMessage `json:"dns"`
+		Routing   json.RawMessage `json:"routing"`
+		Outbounds json.RawMessage `json:"outbounds"`
+	}
+	if err := json.Unmarshal(raw, &req); err != nil {
+		return fmt.Errorf("全局配置 JSON 无效: %w", err)
+	}
+	var next *AdvancedConfig
+	if !req.Reset {
+		next = &AdvancedConfig{}
+		if len(req.Log) > 0 && string(req.Log) != "null" {
+			next.Log = req.Log
+		}
+		if len(req.DNS) > 0 && string(req.DNS) != "null" {
+			next.DNS = req.DNS
+		}
+		if len(req.Routing) > 0 && string(req.Routing) != "null" {
+			next.Routing = req.Routing
+		}
+		if len(req.Outbounds) > 0 && string(req.Outbounds) != "null" {
+			next.Outbounds = req.Outbounds
+		}
+		if len(next.Log) == 0 && len(next.DNS) == 0 && len(next.Routing) == 0 && len(next.Outbounds) == 0 {
+			next = nil
+		}
+	}
+	p.mu.Lock()
+	p.snapshotBefore("主控修改全局配置")
+	old := p.State.Advanced
+	p.State.Advanced = next
+	_ = p.saveLocked()
+	p.mu.Unlock()
+	if err := p.reload("master update global config"); err != nil {
+		p.mu.Lock()
+		p.State.Advanced = old
+		_ = p.saveLocked()
+		p.mu.Unlock()
+		return fmt.Errorf("应用失败（已回滚）: %w", err)
+	}
+	return nil
+}
+
+func (p *Panel) nodeSetInbounds(raw json.RawMessage) error {
+	var list []*InboundDef
+	if err := json.Unmarshal(raw, &list); err != nil {
+		return fmt.Errorf("入站 JSON 无效: %w", err)
+	}
+	if len(list) == 0 {
+		return errors.New("至少保留一个入站")
+	}
+	p.mu.Lock()
+	reserved := reservedPortsForSettings(p.State.Settings)
+	seenKey := map[string]bool{}
+	seenPort := map[int]bool{}
+	for i, in := range list {
+		if in == nil {
+			p.mu.Unlock()
+			return fmt.Errorf("第 %d 个入站为空", i+1)
+		}
+		in.Key = strings.TrimSpace(in.Key)
+		if !inboundKeyRe.MatchString(in.Key) {
+			p.mu.Unlock()
+			return fmt.Errorf("第 %d 个入站的 key 无效（仅小写字母/数字/_/-）", i+1)
+		}
+		if seenKey[in.Key] {
+			p.mu.Unlock()
+			return fmt.Errorf("入站 key 重复: %s", in.Key)
+		}
+		seenKey[in.Key] = true
+		if err := validateInboundNetwork(in); err != nil {
+			p.mu.Unlock()
+			return fmt.Errorf("入站 %s: %w", in.Key, err)
+		}
+		if in.Port < 1 || in.Port > 65535 {
+			p.mu.Unlock()
+			return fmt.Errorf("入站 %s 端口无效", in.Key)
+		}
+		if seenPort[in.Port] {
+			p.mu.Unlock()
+			return fmt.Errorf("入站端口重复: %d", in.Port)
+		}
+		if reserved[in.Port] {
+			p.mu.Unlock()
+			return fmt.Errorf("端口 %d 被面板/API 占用，不能给入站使用", in.Port)
+		}
+		seenPort[in.Port] = true
+		if in.Protocol != "vless" && in.Protocol != "vmess" {
+			p.mu.Unlock()
+			return fmt.Errorf("入站 %s 协议仅支持 vless / vmess", in.Key)
+		}
+		if strings.TrimSpace(in.Name) == "" {
+			in.Name = in.Key
+		}
+		if in.Settings == nil {
+			in.Settings = map[string]any{}
+		}
+		if in.StreamSettings == nil {
+			in.StreamSettings = map[string]any{}
+		}
+		if in.Sniffing == nil {
+			in.Sniffing = map[string]any{}
+		}
+	}
+	for _, c := range p.State.Clients {
+		if c != nil && !seenKey[c.Inbound] {
+			p.mu.Unlock()
+			return fmt.Errorf("客户端 %s 绑定的入站 %s 不能删除", c.Name, c.Inbound)
+		}
+	}
+	p.snapshotBefore("主控修改入站配置")
+	old := p.State.Inbounds
+	p.State.Inbounds = list
+	_ = p.saveLocked()
+	p.mu.Unlock()
+	if err := p.reload("master update inbounds"); err != nil {
+		p.mu.Lock()
+		p.State.Inbounds = old
+		_ = p.saveLocked()
+		p.mu.Unlock()
+		return fmt.Errorf("应用失败（已回滚）: %w", err)
+	}
+	return nil
+}
+
+func classifyNodeLogLevel(line string) string {
+	l := strings.ToLower(line)
+	if strings.Contains(l, "error") || strings.Contains(l, "panic") || strings.Contains(l, "fatal") ||
+		strings.Contains(l, "failed") || strings.Contains(l, "failure") {
+		return "error"
+	}
+	if strings.Contains(l, "warn") || strings.Contains(l, "deprecated") || strings.Contains(l, "slow") {
+		return "warn"
+	}
+	return "info"
+}
+
+func (p *Panel) nodeGetLogs(raw json.RawMessage) (json.RawMessage, error) {
+	var pl getLogsPayload
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &pl); err != nil {
+			return nil, fmt.Errorf("命令参数无效: %w", err)
+		}
+	}
+	lines := pl.Lines
+	if lines <= 0 {
+		lines = 200
+	}
+	if lines > 500 {
+		lines = 500
+	}
+	level := strings.ToLower(strings.TrimSpace(pl.Level))
+	if level == "" {
+		level = "all"
+	}
+	if level != "all" && level != "warn" && level != "error" {
+		return nil, errors.New("日志级别仅支持 all / warn / error")
+	}
+	all := p.xray.LogsTail(500)
+	filtered := make([]string, 0, len(all))
+	for _, ln := range all {
+		lv := classifyNodeLogLevel(ln)
+		switch level {
+		case "error":
+			if lv != "error" {
+				continue
+			}
+		case "warn":
+			if lv != "error" && lv != "warn" {
+				continue
+			}
+		}
+		filtered = append(filtered, ln)
+	}
+	if len(filtered) > lines {
+		filtered = filtered[len(filtered)-lines:]
+	}
+	xs := p.xray.Status()
+	return json.Marshal(nodeLogsResponse{
+		Logs: filtered, Running: xs.Running,
+		Version: xs.Version, StartedAt: xs.StartedAt,
+		BufferedLines: p.xray.LogBufferLen(), Level: level, Requested: lines,
+	})
 }
 
 func (p *Panel) nodeCreateClient(raw json.RawMessage) error {

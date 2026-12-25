@@ -28,9 +28,254 @@ type updateSubscriptionReq struct {
 	GroupName   *string   `json:"group_name"`
 	Note        *string   `json:"note"`
 	Lines       *[]string `json:"lines"`
-	ExpireDays  float64   `json:"expire_days"`
-	QuotaGB     float64   `json:"quota_gb"`
-	ResetPeriod string    `json:"reset_period"`
+	ExpireDays  *float64  `json:"expire_days"`
+	QuotaGB     *float64  `json:"quota_gb"`
+	ResetPeriod *string   `json:"reset_period"`
+	ApplyLimits bool      `json:"apply_limits"`
+}
+
+// subscriptionLimits describes a batch update of the expiry / quota / reset
+// settings shared by all line clients of a subscription.
+type subscriptionLimits struct {
+	SetExpire   bool
+	ExpireDays  float64
+	SetQuota    bool
+	QuotaGB     float64
+	SetReset    bool
+	ResetPeriod string
+}
+
+func (l subscriptionLimits) any() bool { return l.SetExpire || l.SetQuota || l.SetReset }
+
+func (l subscriptionLimits) updateReq() updateClientReq {
+	var req updateClientReq
+	if l.SetExpire {
+		v := l.ExpireDays
+		req.ExpireDays = &v
+	}
+	if l.SetQuota {
+		v := l.QuotaGB
+		req.QuotaGB = &v
+	}
+	if l.SetReset {
+		v := strings.TrimSpace(l.ResetPeriod)
+		req.ResetPeriod = &v
+	}
+	return req
+}
+
+// desiredLimitClient returns a copy of c with the requested limits applied and
+// reports whether anything changed.
+func desiredLimitClient(c *Client, lim subscriptionLimits, now int64) (*Client, bool) {
+	if c == nil {
+		return nil, false
+	}
+	next := *c
+	changed := false
+	if lim.SetExpire {
+		exp := int64(0)
+		if lim.ExpireDays > 0 {
+			exp = now + int64(lim.ExpireDays*86400)
+		}
+		if next.ExpireAt != exp {
+			next.ExpireAt = exp
+			changed = true
+		}
+	}
+	if lim.SetQuota {
+		quota := int64(0)
+		if lim.QuotaGB > 0 {
+			quota = int64(lim.QuotaGB * float64(oneGB))
+		}
+		if next.QuotaBytes != quota {
+			next.QuotaBytes = quota
+			changed = true
+		}
+	}
+	if lim.SetReset {
+		rp := strings.TrimSpace(lim.ResetPeriod)
+		if next.ResetPeriod != rp {
+			next.ResetPeriod = rp
+			if rp == ResetPeriodNone {
+				next.LastResetAt = 0
+			} else {
+				next.LastResetAt = now
+			}
+			changed = true
+		}
+	}
+	return &next, changed
+}
+
+// clientMatchesLimits is a read-only comparison used before sending a remote
+// update command. Expiry comparisons allow a few seconds of clock/round-trip
+// skew so a just-created client is not updated again immediately.
+func clientMatchesLimits(c *Client, lim subscriptionLimits, now int64) bool {
+	if c == nil {
+		return false
+	}
+	if lim.SetExpire {
+		if lim.ExpireDays <= 0 {
+			if c.ExpireAt != 0 {
+				return false
+			}
+		} else {
+			if c.ExpireAt == 0 {
+				return false
+			}
+			want := now + int64(lim.ExpireDays*86400)
+			d := c.ExpireAt - want
+			if d < 0 {
+				d = -d
+			}
+			if d > 5 {
+				return false
+			}
+		}
+	}
+	if lim.SetQuota {
+		quota := int64(0)
+		if lim.QuotaGB > 0 {
+			quota = int64(lim.QuotaGB * float64(oneGB))
+		}
+		if c.QuotaBytes != quota {
+			return false
+		}
+	}
+	if lim.SetReset && c.ResetPeriod != strings.TrimSpace(lim.ResetPeriod) {
+		return false
+	}
+	return true
+}
+
+// applySubscriptionLimits applies expiry / quota / reset settings to every
+// client bound to the subscription. Local clients are updated and reloaded
+// atomically; remote lines must be online when their values actually change
+// and receive an update_client command.
+func (p *Panel) applySubscriptionLimits(subID string, lim subscriptionLimits, now int64) error {
+	if !lim.any() {
+		return nil
+	}
+	type localChange struct {
+		c    *Client
+		old  Client
+		next Client
+	}
+	type remoteTarget struct {
+		lineID     string
+		lineName   string
+		clientID   string
+		clientName string
+	}
+	var localChanges []localChange
+	var remoteTargets []remoteTarget
+
+	p.mu.Lock()
+	sub := p.findSubscriptionLocked(subID)
+	if sub == nil {
+		p.mu.Unlock()
+		return errors.New("订阅不存在")
+	}
+	group := subscriptionEffectiveGroup(sub)
+	for _, ln := range sub.Lines {
+		if ln == nil {
+			continue
+		}
+		if ln.LineID == LocalLineID {
+			c := p.findClientLocked(ln.ClientID)
+			if c == nil {
+				c = findClientByName(p.State.Clients, ln.ClientName)
+			}
+			if c == nil {
+				continue
+			}
+			ln.ClientID = c.ID
+			ln.ClientName = c.Name
+			next, changed := desiredLimitClient(c, lim, now)
+			next.SubscriptionName = sub.Name
+			next.GroupName = group
+			if changed || c.SubscriptionName != next.SubscriptionName || c.GroupName != next.GroupName {
+				localChanges = append(localChanges, localChange{c: c, old: *c, next: *next})
+			}
+			continue
+		}
+		n := p.findNodeLocked(ln.LineID)
+		if n == nil {
+			p.mu.Unlock()
+			return fmt.Errorf("订阅关联的线路「%s」已不存在", ln.LineID)
+		}
+		c := findClientByID(n.Clients, ln.ClientID)
+		if c == nil {
+			c = findClientByName(n.Clients, ln.ClientName)
+		}
+		if c == nil {
+			continue
+		}
+		ln.ClientID = c.ID
+		ln.ClientName = c.Name
+		if clientMatchesLimits(c, lim, now) {
+			continue
+		}
+		if n.Conflict {
+			p.mu.Unlock()
+			return fmt.Errorf("线路「%s」存在状态冲突，请先处理冲突后再修改订阅限额", n.Name)
+		}
+		if !nodeOnline(n, now) {
+			p.mu.Unlock()
+			return fmt.Errorf("线路「%s」当前离线，无法应用订阅限额，请上线后再试", n.Name)
+		}
+		remoteTargets = append(remoteTargets, remoteTarget{
+			lineID: n.ID, lineName: n.Name, clientID: c.ID, clientName: c.Name,
+		})
+	}
+	if len(localChanges) > 0 {
+		p.snapshotBefore("修改订阅限额 " + sub.Name)
+		for _, lc := range localChanges {
+			*lc.c = lc.next
+		}
+		if err := p.saveLocked(); err != nil {
+			for _, lc := range localChanges {
+				*lc.c = lc.old
+			}
+			p.mu.Unlock()
+			return errors.New("保存订阅限额失败")
+		}
+	}
+	p.mu.Unlock()
+
+	if len(localChanges) > 0 {
+		if err := p.reload("update subscription limits " + sub.Name); err != nil {
+			p.mu.Lock()
+			for _, lc := range localChanges {
+				*lc.c = lc.old
+			}
+			_ = p.saveLocked()
+			p.mu.Unlock()
+			return fmt.Errorf("应用本地客户端限额失败（已回滚）: %w", err)
+		}
+	}
+	var errs []string
+	payload := lim.updateReq()
+	for _, rt := range remoteTargets {
+		res, timedOut, err := p.runNodeCommand(rt.lineID, cmdUpdateClient, clientUpdatePayload{
+			ClientID: rt.clientID, Update: payload,
+		}, 8*time.Second)
+		if err != nil {
+			errs = append(errs, rt.lineName+"："+err.Error())
+			continue
+		}
+		if timedOut {
+			// The command stays queued and will run when the node polls.
+			continue
+		}
+		if !res.OK {
+			errs = append(errs, rt.lineName+"："+res.Error)
+		}
+	}
+	if len(errs) > 0 {
+		return errors.New("部分线路更新订阅限额失败：" + strings.Join(errs, "；"))
+	}
+	return nil
 }
 
 func validSubscriptionName(s string) bool {
@@ -505,6 +750,17 @@ func (p *Panel) handleSubscriptionCreate(w http.ResponseWriter, r *http.Request)
 			return
 		}
 	}
+	// Newly created clients already carry these values; existing same-name
+	// clients that were bound also get the subscription's uniform limits.
+	if err := p.applySubscriptionLimits(subID, subscriptionLimits{
+		SetExpire: true, ExpireDays: req.ExpireDays,
+		SetQuota: true, QuotaGB: req.QuotaGB,
+		SetReset: true, ResetPeriod: resetPeriod,
+	}, p.now().Unix()); err != nil {
+		p.rollbackSubscription(subID, now)
+		writeErr(w, http.StatusBadGateway, "应用订阅限额失败: "+err.Error())
+		return
+	}
 	now = p.now().Unix()
 	p.mu.Lock()
 	sub = p.findSubscriptionLocked(subID)
@@ -552,14 +808,29 @@ func (p *Panel) handleSubscriptionUpdate(w http.ResponseWriter, r *http.Request,
 		writeErr(w, http.StatusBadRequest, "请求格式错误")
 		return
 	}
-	if req.ExpireDays < 0 || req.QuotaGB < 0 || req.ExpireDays > 36500 || req.QuotaGB > 1e7 {
-		writeErr(w, http.StatusBadRequest, "有效期或流量上限无效")
+	if req.ExpireDays != nil && (*req.ExpireDays < 0 || *req.ExpireDays > 36500) {
+		writeErr(w, http.StatusBadRequest, "有效期天数无效")
 		return
 	}
-	resetPeriod := strings.TrimSpace(req.ResetPeriod)
-	if resetPeriod != "" && !validResetPeriod(resetPeriod) {
-		writeErr(w, http.StatusBadRequest, "流量重置周期无效")
+	if req.QuotaGB != nil && (*req.QuotaGB < 0 || *req.QuotaGB > 1e7) {
+		writeErr(w, http.StatusBadRequest, "流量上限无效")
 		return
+	}
+	resetPeriod := ""
+	if req.ResetPeriod != nil {
+		resetPeriod = strings.TrimSpace(*req.ResetPeriod)
+		if !validResetPeriod(resetPeriod) {
+			writeErr(w, http.StatusBadRequest, "流量重置周期无效")
+			return
+		}
+	}
+	addExpireDays := 0.0
+	if req.ExpireDays != nil {
+		addExpireDays = *req.ExpireDays
+	}
+	addQuotaGB := 0.0
+	if req.QuotaGB != nil {
+		addQuotaGB = *req.QuotaGB
 	}
 
 	p.fedOpMu.Lock()
@@ -652,7 +923,7 @@ func (p *Panel) handleSubscriptionUpdate(w http.ResponseWriter, r *http.Request,
 			if oldLineIDs[lid] {
 				continue
 			}
-			if _, err := p.addLineToSubscription(id, lid, req.ExpireDays, req.QuotaGB, resetPeriod, p.now().Unix()); err != nil {
+			if _, err := p.addLineToSubscription(id, lid, addExpireDays, addQuotaGB, resetPeriod, p.now().Unix()); err != nil {
 				// Remove any lines newly added in this request, keep previous ones.
 				for _, added := range newLineIDs {
 					if !oldLineIDs[added] {
@@ -663,6 +934,18 @@ func (p *Panel) handleSubscriptionUpdate(w http.ResponseWriter, r *http.Request,
 				writeErr(w, http.StatusBadGateway, "添加线路失败: "+err.Error())
 				return
 			}
+		}
+	}
+
+	if req.ApplyLimits {
+		lim := subscriptionLimits{
+			SetExpire: req.ExpireDays != nil, ExpireDays: addExpireDays,
+			SetQuota: req.QuotaGB != nil, QuotaGB: addQuotaGB,
+			SetReset: req.ResetPeriod != nil, ResetPeriod: resetPeriod,
+		}
+		if err := p.applySubscriptionLimits(id, lim, p.now().Unix()); err != nil {
+			writeErr(w, http.StatusBadGateway, "应用订阅限额失败: "+err.Error())
+			return
 		}
 	}
 

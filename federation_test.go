@@ -482,11 +482,11 @@ func TestSubscriptionBindsExistingSameNameAndProtectsIt(t *testing.T) {
 
 	m.mu.Lock()
 	orig := findClientByName(m.State.Clients, "dan")
-	origID, origToken, origUsed, origQuota, origExpire := orig.ID, orig.Token, orig.UsedUp, orig.QuotaBytes, orig.ExpireAt
+	origID, origToken, origUsed := orig.ID, orig.Token, orig.UsedUp
 	m.mu.Unlock()
 
-	// Existing local client "dan" should be bound (not recreated) with all
-	// credentials, traffic and expiry preserved.
+	// Existing local client "dan" should be bound (not recreated) with credentials
+	// and usage preserved, while subscription-level limits apply uniformly.
 	rr := callHandler(m.handleSubscriptions, http.MethodPost, "/api/subscriptions", map[string]any{
 		"name": "dan", "lines": []string{LocalLineID}, "expire_days": 90, "quota_gb": 999,
 	})
@@ -506,8 +506,14 @@ func TestSubscriptionBindsExistingSameNameAndProtectsIt(t *testing.T) {
 	if clientCount != 2 {
 		t.Fatalf("expected no new client, got %d clients", clientCount)
 	}
-	if bound.ID != origID || bound.Token != origToken || bound.UsedUp != origUsed || bound.QuotaBytes != origQuota || bound.ExpireAt != origExpire {
-		t.Fatalf("binding existing client modified credentials/usage/expiry: %+v", bound)
+	if bound.ID != origID || bound.Token != origToken || bound.UsedUp != origUsed {
+		t.Fatalf("binding existing client modified credentials/usage: %+v", bound)
+	}
+	if bound.QuotaBytes != int64(999)*oneGB {
+		t.Fatalf("subscription quota not applied to bound client: got %d", bound.QuotaBytes)
+	}
+	if bound.ExpireAt < time.Now().Unix()+89*86400 || bound.ExpireAt > time.Now().Unix()+91*86400 {
+		t.Fatalf("subscription expiry not applied to bound client: %d", bound.ExpireAt)
 	}
 	if bound.SubscriptionName != "dan" {
 		t.Fatalf("bound client missing subscription label: %q", bound.SubscriptionName)

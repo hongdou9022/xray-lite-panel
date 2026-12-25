@@ -36,11 +36,24 @@ func (r *ringLog) Add(s string) {
 }
 
 func (r *ringLog) Lines() []string {
+	return r.Tail(200)
+}
+
+func (r *ringLog) Tail(n int) []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	out := make([]string, len(r.lines))
-	copy(out, r.lines)
+	if n <= 0 || n > len(r.lines) {
+		n = len(r.lines)
+	}
+	out := make([]string, n)
+	copy(out, r.lines[len(r.lines)-n:])
 	return out
+}
+
+func (r *ringLog) Count() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.lines)
 }
 
 type lineWriter struct{ r *ringLog }
@@ -71,7 +84,7 @@ type Xray struct {
 }
 
 func NewXray(bin, cfgPath string) *Xray {
-	x := &Xray{bin: bin, cfgPath: cfgPath, logs: newRingLog(200)}
+	x := &Xray{bin: bin, cfgPath: cfgPath, logs: newRingLog(500)}
 	x.version = detectXrayVersion(bin)
 	return x
 }
@@ -229,3 +242,9 @@ func (x *Xray) Status() XrayStatus {
 }
 
 func (x *Xray) Logs() []string { return x.logs.Lines() }
+
+// LogsTail returns up to n most recent log lines (ring buffer keeps 500).
+func (x *Xray) LogsTail(n int) []string { return x.logs.Tail(n) }
+
+// LogBufferLen is the number of lines currently held in the ring buffer.
+func (x *Xray) LogBufferLen() int { return x.logs.Count() }

@@ -40,6 +40,10 @@ const (
 	cmdDeleteClient          = "delete_client"
 	cmdSetClientSubscription = "set_client_subscription"
 	cmdReplaceClients        = "replace_clients"
+	cmdGetConfig             = "get_config"
+	cmdSetGlobalConfig       = "set_global_config"
+	cmdSetInbounds           = "set_inbounds"
+	cmdGetLogs               = "get_logs"
 )
 
 // NodeConfig is persisted on a slave node after joining a master.
@@ -139,10 +143,30 @@ type NodeCommand struct {
 
 // NodeCommandResult is posted by the node after executing a command.
 type NodeCommandResult struct {
-	CommandID string      `json:"command_id"`
-	OK        bool        `json:"ok"`
-	Error     string      `json:"error,omitempty"`
-	Report    *NodeReport `json:"report,omitempty"`
+	CommandID string          `json:"command_id"`
+	OK        bool            `json:"ok"`
+	Error     string          `json:"error,omitempty"`
+	Report    *NodeReport     `json:"report,omitempty"`
+	Data      json.RawMessage `json:"data,omitempty"`
+}
+
+type getConfigPayload struct {
+	Section string `json:"section"` // "global" or "inbounds"
+}
+
+type getLogsPayload struct {
+	Lines int    `json:"lines"`
+	Level string `json:"level,omitempty"` // all | warn | error
+}
+
+type nodeLogsResponse struct {
+	Logs          []string `json:"logs"`
+	Running       bool     `json:"running"`
+	Version       string   `json:"version,omitempty"`
+	StartedAt     int64    `json:"started_at,omitempty"`
+	BufferedLines int      `json:"buffered_lines"`
+	Level         string   `json:"level"`
+	Requested     int      `json:"requested"`
 }
 
 type clientCreatePayload struct {

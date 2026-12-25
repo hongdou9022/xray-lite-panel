@@ -216,6 +216,13 @@
   .node-info .info-row .k { color: var(--muted); flex-shrink: 0; }
   .node-info .info-row .v { color: #dbe4ff; font-weight: 550; display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
   .node-info code { font-size: 11.5px; color: #c4d0ee; background: rgba(6, 10, 22, .65); border: 1px solid var(--border-soft); border-radius: 7px; padding: 3px 8px; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: middle; }
+  .home-line-list { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 10px; }
+  .home-line-row { display: flex; align-items: flex-start; gap: 9px; padding: 9px 10px; border: 1px solid var(--border-soft); border-radius: 10px; background: rgba(6, 10, 22, .32); }
+  .home-line-row .status { flex-shrink: 0; margin-top: 1px; }
+  .hl-main { min-width: 0; flex: 1; }
+  .hl-name { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; color: #e2e9ff; font-size: 12.5px; font-weight: 650; }
+  .hl-meta { color: var(--muted); font-size: 11px; margin-top: 3px; overflow-wrap: anywhere; }
+  .snap-row .btn + .btn { margin-left: 0; }
   .inbound-chips { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
   .home-node-actions { display: flex; align-items: center; gap: 7px; }
   .mini-table { width: 100%; border-collapse: collapse; }
@@ -779,8 +786,8 @@
           <div class="title-wrap">
             <h1>节点控制台</h1>
             <span class="node-pill"><span class="pulse" id="homePulse"></span><span id="homePillText">加载中…</span></span>
-            <span class="node-pill speed-pill" id="homeSpeed" title="每 20 秒按 Xray 统计差值计算的实时速率">
-              <span class="up">实时 ↑ <b id="homeSpeedUp">—</b></span>
+            <span class="node-pill speed-pill" id="homeSpeed" title="本机每 20 秒按 Xray 统计差值计算的实时速率">
+              <span class="up">本机实时 ↑ <b id="homeSpeedUp">—</b></span>
               <span class="dim">·</span>
               <span class="down">↓ <b id="homeSpeedDown">—</b></span>
             </span>
@@ -839,7 +846,7 @@
         <div class="tablewrap">
           <table class="mini-table">
             <thead>
-              <tr><th style="width:28%">客户端</th><th style="width:22%">入站</th><th style="width:10%">状态</th><th style="width:16%">到期</th><th>流量（↑ 上行 / ↓ 下行）</th></tr>
+              <tr><th style="width:22%">客户端</th><th style="width:12%">线路</th><th style="width:18%">入站</th><th style="width:9%">状态</th><th style="width:15%">到期</th><th>流量（↑ 上行 / ↓ 下行）</th></tr>
             </thead>
             <tbody id="homeClientRows"></tbody>
           </table>
@@ -965,7 +972,7 @@
 
       <section class="panel nodes-intro">
         <div class="cfg-desc">
-          订阅名称支持中文。每个客户端最多关联一个订阅，每条线路在一个订阅里最多使用一个客户端。创建订阅时会按订阅名称在每个勾选线路上查找同名且未绑定的客户端，找到就直接绑定（保留原凭据、已用流量与到期时间）；否则自动创建同名客户端并套用下面填写的默认有效期 / 流量 / 重置周期。各线路客户端的分组名统一继承该订阅的分组名；删除订阅或取消勾选线路会一并删除关联客户端（离线线路记为待删除，上线后自动补删）。聚合链接支持 Base64（v2rayN / v2rayNG）、<code>?format=clash</code> 与 <code>?format=json</code>。
+          订阅名称支持中文。每个客户端最多关联一个订阅，每条线路在一个订阅里最多使用一个客户端。创建订阅时会按订阅名称在每个勾选线路上查找同名且未绑定的客户端，找到就直接绑定，否则自动创建同名客户端；下方「线路统一配置」填写的有效期 / 流量上限 / 重置周期会统一套用到每条线路的客户端（编辑时修改任意一项并保存，也会覆盖该订阅下全部线路客户端）。各线路客户端的分组名统一继承该订阅的分组名；删除订阅或取消勾选线路会一并删除关联客户端（离线线路记为待删除，上线后自动补删）。聚合链接支持 Base64（v2rayN / v2rayNG）、<code>?format=clash</code> 与 <code>?format=json</code>。
         </div>
       </section>
 
@@ -981,7 +988,7 @@
             <h1>流量统计</h1>
             <span class="node-pill"><span class="pulse"></span>按小时 / 日 / 月聚合</span>
           </div>
-          <p class="page-sub">每 20 秒采样一次，历史数据保存在面板数据目录</p>
+          <p class="page-sub">聚合主控本机与全部从端线路；本机每 20 秒采样，从端按状态上报增量累计到主控历史</p>
         </div>
         <div class="head-actions">
           <button class="btn" id="btnTrafficRefresh">
@@ -1006,6 +1013,7 @@
               <button data-range="month">本月</button>
               <button data-range="months">按月</button>
             </div>
+            <select id="trafficLine" class="select-sm"></select>
             <select id="trafficClient" class="select-sm"></select>
           </div>
         </div>
@@ -1020,14 +1028,24 @@
           <span class="dim" id="trafficHint"></span>
         </div>
         <div class="chartwrap" id="trafficChart"></div>
-        <div class="set-hint" style="margin-top:8px">流量历史从本版本部署后开始累计；鼠标悬停柱条可看具体时段数值。</div>
+        <div class="set-hint" style="margin-top:8px">本机流量历史沿用原记录；从端流量历史由主控在收到从端状态上报时按增量累计（本版本部署后开始）。切换上方「全部线路 / 某条线路」与客户端可分别查看汇总或单线/单客户端数据。</div>
+      </section>
+
+      <section class="panel" style="margin-bottom:15px">
+        <div class="panel-head"><h2>各线路（当前范围与本月累计）</h2></div>
+        <div class="tablewrap">
+          <table class="mini-table">
+            <thead><tr><th>线路</th><th>状态</th><th>客户端</th><th>上行</th><th>下行</th><th>范围合计</th><th>本月累计</th></tr></thead>
+            <tbody id="trafficLinesBody"></tbody>
+          </table>
+        </div>
       </section>
 
       <section class="panel" style="margin-bottom:15px" id="trafficClientsCard">
         <div class="panel-head"><h2>各客户端（当前范围）</h2></div>
         <div class="tablewrap">
           <table class="mini-table">
-            <thead><tr><th>客户端</th><th>上行</th><th>下行</th><th>合计</th><th>本月累计</th></tr></thead>
+            <thead><tr><th>客户端</th><th>线路</th><th>上行</th><th>下行</th><th>合计</th><th>本月累计</th></tr></thead>
             <tbody id="trafficClientsBody"></tbody>
           </table>
         </div>
@@ -1050,9 +1068,9 @@
         <div>
           <div class="title-wrap">
             <h1>Xray 日志</h1>
-            <span class="node-pill"><span class="pulse" id="logHeaderPulse"></span>实时跟随中 · 15 秒刷新</span>
+            <span class="node-pill"><span class="pulse" id="logHeaderPulse"></span><span id="logHeaderPill">实时跟随中 · 15 秒刷新</span></span>
           </div>
-          <p class="page-sub">最近 200 行 · 读取 Xray 进程内存缓冲，不额外写文件、不增加后台请求</p>
+          <p class="page-sub" id="logSub">最近 200 行 · 读取 Xray 进程内存缓冲，支持切换到从端获取最近日志</p>
         </div>
         <div class="head-actions">
           <button class="btn" id="btnLogsCopy">
@@ -1067,6 +1085,12 @@
       </header>
 
       <div class="toolbar-log">
+        <select id="logSource" class="select-sm" title="日志来源"></select>
+        <select id="logLines" class="select-sm" title="读取最近行数">
+          <option value="100">最近 100 行</option>
+          <option value="200" selected>最近 200 行</option>
+          <option value="500">最近 500 行</option>
+        </select>
         <div class="search">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
           <input id="logSearchInput" placeholder="搜索关键字，例如 dan / warning / 443">
@@ -1088,7 +1112,7 @@
         <section class="terminal">
           <div class="term-head">
             <div class="term-dots"><i></i><i></i><i></i></div>
-            <b>xray run -c /etc/xray/config.json</b>
+            <b id="logTermTitle">xray run -c /etc/xray/config.json</b>
             <span class="live" id="logLivePill"><span class="pulse" style="width:6px;height:6px;box-shadow:none"></span>实时</span>
           </div>
           <div class="term-body" id="logTermBody"></div>
@@ -1116,9 +1140,11 @@
           </div>
           <div class="panel side-panel">
             <h3>日志来源</h3>
-            <div class="side-info-row"><span class="k">来源</span><span class="v">Xray stdout / stderr</span></div>
-            <div class="side-info-row"><span class="k">缓冲行数</span><span class="v">最近 200 行</span></div>
-            <div class="side-info-row"><span class="k">刷新方式</span><span class="v">复用面板轮询</span></div>
+            <div id="logSourceInfo">
+              <div class="side-info-row"><span class="k">来源</span><span class="v">Xray stdout / stderr</span></div>
+              <div class="side-info-row"><span class="k">缓冲行数</span><span class="v">最近 500 行（展示 200 行）</span></div>
+              <div class="side-info-row"><span class="k">刷新方式</span><span class="v">复用面板轮询</span></div>
+            </div>
           </div>
         </aside>
       </div>
@@ -1132,9 +1158,17 @@
             <h1>Xray 配置</h1>
             <span class="node-pill"><span class="pulse"></span>保存自动校验 · 失败回滚</span>
           </div>
-          <p class="page-sub">直接编辑面板生成的 Xray 配置片段，保存前自动运行 xray -test</p>
+          <p class="page-sub">选择本机主控或任一从端线路，读取并修改对应的 Xray 配置；保存前自动校验失败回滚</p>
         </div>
       </header>
+
+      <section class="panel" style="margin-bottom:15px">
+        <div class="row" style="flex-wrap:wrap;gap:10px">
+          <span class="dim small">配置目标</span>
+          <select id="configTarget" class="select-sm" style="min-width:220px"></select>
+          <span class="dim small" id="configTargetHint">本机主控（保存后直接重载本机 Xray）</span>
+        </div>
+      </section>
 
       <section class="panel" style="margin-bottom:15px">
         <div class="panel-head">
@@ -1144,7 +1178,7 @@
           </h2>
         </div>
         <div class="cfg-desc">
-          直接编辑面板生成配置里的这四个顶层段（JSON 对象）。保存时会先跑 <code>xray -test</code>，校验失败自动回滚。
+          直接编辑配置里的这四个顶层段（JSON 对象）。保存时会先在目标线路运行 <code>xray -test</code>，校验失败自动回滚。
           <code>api</code>、<code>stats</code>、<code>policy</code>、<code>inbounds</code> 由面板管理，不在此处修改；<code>routing.rules</code> 里如果漏了 <code>api</code> 规则，面板会自动补在第一条。
         </div>
         <textarea id="globalConfigText" class="cfg-textarea" rows="22" spellcheck="false"></textarea>
@@ -1195,14 +1229,14 @@
             </div>
             <div>
               <div class="bc-title">下载完整备份 <span class="tag">JSON</span></div>
-              <div class="bc-sub">面板状态 + 流量历史</div>
+              <div class="bc-sub">面板状态 + 主从线路 + 订阅 + 流量历史</div>
             </div>
           </div>
           <p class="bc-desc">完整备份包含恢复服务所需的全部数据，可用于换机部署或灾难恢复。</p>
           <ul class="bc-list">
             <li>管理员信息、入站与客户端配置</li>
-            <li>Reality 私钥、UUID、订阅 token</li>
-            <li>客户端已用流量与流量历史</li>
+            <li>主从线路、节点凭据、订阅关系与流量历史</li>
+            <li>Reality 私钥、UUID、订阅 token 与已用流量</li>
           </ul>
           <div class="bc-note">文件包含敏感信息，请只通过 HTTPS 下载并妥善保管，不要放到公开仓库或公开网盘。</div>
           <div class="bc-foot">
@@ -1218,16 +1252,16 @@
             </div>
             <div>
               <div class="bc-title">导入备份恢复</div>
-              <div class="bc-sub">从备份 JSON 还原面板状态</div>
+              <div class="bc-sub">从备份 JSON 还原面板状态（已适配主从）</div>
             </div>
           </div>
           <p class="bc-desc">上传之前导出的备份文件，校验通过后恢复配置并自动重载 Xray。</p>
           <ul class="bc-list">
-            <li>保留当前管理员账号密码</li>
-            <li>保留当前监听端口、面板路径与 Xray 路径</li>
-            <li>导入前自动创建当前配置快照，失败自动回滚</li>
+            <li>主控模式会一并恢复主从线路、订阅与流量历史，并清理备份中的旧命令队列</li>
+            <li>保留当前管理员账号密码、监听端口、面板路径与 Xray 路径</li>
+            <li>节点重新上线后自动同步；导入前自动创建当前快照，失败自动回滚</li>
           </ul>
-          <div class="bc-note">主从运行身份不会改变：当前 role、节点凭据与主从关系都会保留。</div>
+          <div class="bc-note">从端模式仍保留当前节点凭据与主控地址；快照仅包含本机配置，回滚时保持主从线路与订阅关系不变。</div>
           <div class="bc-foot">
             <button class="btn" id="btnPickBackup">选择备份文件</button>
             <input type="file" id="backupFileInput" accept=".json,application/json" hidden>
@@ -1245,8 +1279,8 @@
           <button class="btn sm grad" id="btnCreateSnapshot">创建快照</button>
         </div>
         <div class="snap-toolbar">
-          <span>修改配置或客户端前自动生成，也可手动创建；最多保留最近 10 个</span>
-          <span>回滚保留现有客户端已用流量计数</span>
+          <span>修改配置或客户端前自动生成，也可手动创建或删除；最多保留最近 10 个</span>
+          <span>快照仅含本机配置，回滚时保持主从线路与订阅关系不变，并保留已用流量计数</span>
         </div>
         <div id="snapshotList"><div class="snap-empty">加载快照列表…</div></div>
       </section>
@@ -1555,7 +1589,7 @@
         <div class="line-picker" id="subLinesList"></div>
       </div>
       <div class="form-row">
-        <label>新增线路默认配置 <small>仅对本次新勾选线路自动创建的同名客户端生效；已存在的同名客户端保留原凭据、流量和到期</small></label>
+        <label>线路统一配置 <small id="subLimitsHint">创建时套用到每条线路客户端；编辑时修改任意一项并保存，会统一覆盖所有线路的对应设置</small></label>
         <div class="form-two" style="grid-template-columns:1fr 1fr 1fr">
           <div class="form-row" style="margin-bottom:0">
             <label for="subDays">有效期（天） <small>0 = 永久</small></label>
@@ -1643,6 +1677,7 @@
   let nodeHostDirty = false;
   let defaultGroupDirty = false;
   let trafficRange = '1d';
+  let trafficLine = 'all';
   let trafficClient = 'all';
   let trafficData = null;
   let trafficLoading = false;
@@ -1672,6 +1707,10 @@
   let logsVisible = [];
   let logSearch = '';
   let logLevel = 'all';
+  let logSource = 'local';
+  let logLines = 200;
+  let remoteLogsData = null;
+  let logFetching = false;
   let logAutoScroll = true;
   let lastLogsSig = '';
   let qrTimer = null;
@@ -1694,6 +1733,7 @@
   let subModalMode = null;
   let subModalSubId = null;
   let subModalInitialLines = [];
+  let subLimitsDirty = false;
 
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1854,10 +1894,9 @@
     } else if (v === 'traffic') {
       loadTraffic(true);
     } else if (v === 'logs') {
-      renderLogs(true);
+      loadLogsView();
     } else if (v === 'config') {
-      loadGlobalConfig();
-      loadInbounds();
+      loadConfigView();
     } else if (v === 'backup') {
       loadSnapshots();
     } else if (v === 'settings') {
@@ -1890,7 +1929,10 @@
     else if (currentView === 'clients') { renderClients(); if (!nodesLoading) loadNodes(false); }
     else if (currentView === 'subscriptions') { renderSubscriptions(); loadSubscriptions(false); if (!nodesLoading) loadNodes(false); }
     else if (currentView === 'traffic') loadTraffic(false);
-    else if (currentView === 'logs') renderLogs(false);
+    else if (currentView === 'logs') {
+      renderLogs(false);
+      if (logSource !== 'local' && !logFetching) fetchRemoteLogs(false);
+    }
     else if (currentView === 'settings') renderSettings();
   }
 
@@ -1933,7 +1975,7 @@
     let maxV = 0;
     pts.forEach(p => { maxV = Math.max(maxV, p.up || 0, p.down || 0); });
     if (!pts.length || maxV <= 0) {
-      return '<div class="empty-state">该范围内暂无流量记录（历史从本版本部署后开始累计）</div>';
+      return '<div class="empty-state">该范围内暂无流量记录（从端流量历史从本版本部署后开始累计）</div>';
     }
     const W = 760, H = 210, padL = 52, padR = 12, padT = 14, padB = 26;
     const plotW = W - padL - padR, plotH = H - padT - padB, baseY = padT + plotH;
@@ -1985,47 +2027,89 @@
     return svg.join('');
   }
 
+  function overviewLines() {
+    const d = state;
+    if (!d) return [];
+    const localName = lineNameLocal();
+    const out = [{
+      id: 'local', type: 'local', name: localName,
+      host: (d.settings && (d.settings.node_host_effective || d.settings.public_host)) || '',
+      online: true, conflict: false, status: 'online',
+      xray: d.xray || {}, inbounds: d.inbounds || [],
+      clients: (d.clients || []).map(c => Object.assign({}, c, {
+        line_id: 'local', line_name: localName, line_type: 'local',
+        alias_effective: c.alias_effective || localName
+      }))
+    }];
+    (d.nodes || []).forEach(n => {
+      out.push({
+        id: n.id, type: 'node', name: n.name,
+        host: n.node_host || '',
+        online: !!n.online, conflict: !!n.conflict,
+        status: n.conflict ? 'conflict' : (n.online ? 'online' : 'offline'),
+        xray: n.xray || {},
+        clients: (n.clients || []).map(c => Object.assign({}, c, {
+          line_id: n.id, line_name: n.name, line_type: 'node',
+          alias_effective: n.name
+        }))
+      });
+    });
+    return out;
+  }
+  function homeLineState(l) {
+    if (l.type === 'local') return l.xray && l.xray.running ? { text: '运行中', cls: 'ok' } : { text: '已停止', cls: 'bad' };
+    if (l.conflict) return { text: '状态冲突', cls: 'bad' };
+    if (!l.online) return { text: '离线', cls: 'off' };
+    return l.xray && l.xray.running ? { text: '运行中', cls: 'ok' } : { text: 'Xray 停止', cls: 'bad' };
+  }
+
   function renderHome() {
     const d = state;
     if (!d) return;
     const x = d.xray || {};
     const nodeHost = d.settings.node_host_effective || d.settings.public_host || '';
-    const clients = d.clients || [];
+    const lines = overviewLines();
+    const clients = [];
+    lines.forEach(l => { (l.clients || []).forEach(c => clients.push(c)); });
     const counts = { active: 0, disabled: 0, expired: 0, quota: 0 };
     clients.forEach(c => { if (counts[c.status] != null) counts[c.status]++; });
     const abnormal = clients.length - counts.active;
+    const onlineLines = lines.filter(l => l.online && !l.conflict).length;
+    const runningLines = lines.filter(l => l.xray && l.xray.running).length;
 
-    $('homePulse').className = 'pulse' + (x.running ? '' : ' bad');
-    $('homePillText').textContent = 'Xray ' + (x.version || '') + ' · ' + (x.running ? ('运行 ' + fmtUptime(x.started_at)) : '已停止');
-    $('homeSub').textContent = nodeHost + ' · 概览 · ' + clients.length + ' 个客户端';
+    $('homePulse').className = 'pulse' + (x.running && onlineLines === lines.length ? '' : ' bad');
+    $('homePillText').textContent = lines.length > 1
+      ? ('本机 Xray ' + (x.running ? '运行' : '停止') + ' · 线路 ' + onlineLines + '/' + lines.length + ' 在线')
+      : ('Xray ' + (x.version || '') + ' · ' + (x.running ? ('运行 ' + fmtUptime(x.started_at)) : '已停止'));
+    $('homeSub').textContent = nodeHost + ' · 概览 · ' + lines.length + ' 条线路 · ' + clients.length + ' 个客户端';
     const sp = d.speed || {};
     if (sp.updated_at) {
       $('homeSpeedUp').textContent = fmtRate(sp.up || 0);
       $('homeSpeedDown').textContent = fmtRate(sp.down || 0);
-      $('homeSpeed').title = '实时速率 · 最近采样 ' + fmtDateTime(sp.updated_at) + '（每 20 秒按 Xray 统计差值更新）';
+      $('homeSpeed').title = '本机实时速率 · 最近采样 ' + fmtDateTime(sp.updated_at) + '（每 20 秒按 Xray 统计差值更新）';
     } else {
       $('homeSpeedUp').textContent = '采样中';
       $('homeSpeedDown').textContent = '采样中';
-      $('homeSpeed').title = '每 20 秒按 Xray 统计差值计算的实时速率';
+      $('homeSpeed').title = '本机每 20 秒按 Xray 统计差值计算的实时速率';
     }
 
     // 概览卡 1：客户端
     $('heroClients').innerHTML =
-      '<div class="k">' + ICON_USERS + '在线客户端</div>' +
+      '<div class="k">' + ICON_USERS + '正常客户端</div>' +
       '<div class="v">' + counts.active + ' <small>/ ' + clients.length + ' 正常</small></div>' +
-      '<div class="s">' + (abnormal > 0 ? (abnormal + ' 个停用 / 异常') : '全部启用 · 0 个异常') + '</div>';
+      '<div class="s">跨 ' + lines.length + ' 条线路' + (abnormal > 0 ? (' · ' + abnormal + ' 个停用 / 异常') : ' · 全部启用') + '</div>';
 
     // 概览卡 2：今日流量（homeBase 是 7 天日桶数据）
     const todayPoint = homeBase && homeBase.points && homeBase.points.length ? homeBase.points[homeBase.points.length - 1] : null;
     if (todayPoint) {
       const tp = fmtBytesParts((todayPoint.up || 0) + (todayPoint.down || 0));
       $('heroToday').innerHTML =
-        '<div class="k">' + ICON_TREND + '今日流量</div>' +
+        '<div class="k">' + ICON_TREND + '今日流量（全线路）</div>' +
         '<div class="v">' + tp.num + ' <small>' + tp.unit + '</small></div>' +
         '<div class="s"><span class="up">↑ ' + fmtBytes(todayPoint.up) + '</span> · <span class="down">↓ ' + fmtBytes(todayPoint.down) + '</span></div>' +
         miniBars(homeBase.points);
     } else {
-      $('heroToday').innerHTML = '<div class="k">' + ICON_TREND + '今日流量</div><div class="v">—</div><div class="s">等待流量数据…</div>';
+      $('heroToday').innerHTML = '<div class="k">' + ICON_TREND + '今日流量（全线路）</div><div class="v">—</div><div class="s">等待流量数据…</div>';
     }
 
     // 概览卡 3：本月累计
@@ -2033,22 +2117,22 @@
     if (monthPoint) {
       const mp = fmtBytesParts((monthPoint.up || 0) + (monthPoint.down || 0));
       $('heroMonth').innerHTML =
-        '<div class="k">' + ICON_DB + '本月累计</div>' +
+        '<div class="k">' + ICON_DB + '本月累计（全线路）</div>' +
         '<div class="v">' + mp.num + ' <small>' + mp.unit + '</small></div>' +
         '<div class="s"><span class="up">↑ ' + fmtBytes(monthPoint.up) + '</span> · <span class="down">↓ ' + fmtBytes(monthPoint.down) + '</span></div>' +
         miniLines(homeBase.monthly);
     } else {
-      $('heroMonth').innerHTML = '<div class="k">' + ICON_DB + '本月累计</div><div class="v">—</div><div class="s">等待流量数据…</div>';
+      $('heroMonth').innerHTML = '<div class="k">' + ICON_DB + '本月累计（全线路）</div><div class="v">—</div><div class="s">等待流量数据…</div>';
     }
 
-    // 概览卡 4：节点状态
-    const firstInb = (d.inbounds || []).find(i => i.enable) || (d.inbounds || [])[0] || {};
-    const ringColor = x.running ? '#4ade80' : '#fb7185';
-    const dash = x.running ? '78 88' : '22 88';
+    // 概览卡 4：线路状态
+    const lineRatio = lines.length ? Math.max(0, Math.min(1, onlineLines / lines.length)) : 0;
+    const ringColor = (onlineLines === lines.length && x.running) ? '#4ade80' : (onlineLines > 0 ? '#fbbf24' : '#fb7185');
+    const dash = Math.round(88 * lineRatio) + ' 88';
     $('heroNode').innerHTML =
-      '<div class="k">' + ICON_BOLT + '节点状态</div>' +
-      '<div class="v">' + (x.running ? '运行中' : '已停止') + ' <small>' + esc(firstInb.public_port || firstInb.port || '') + '</small></div>' +
-      '<div class="s">' + esc(nodeHost) + ' · ' + (x.running ? '服务正常' : '进程未运行') + '</div>' +
+      '<div class="k">' + ICON_BOLT + '线路状态</div>' +
+      '<div class="v">' + onlineLines + ' <small>/ ' + lines.length + ' 条在线</small></div>' +
+      '<div class="s">' + runningLines + ' 条 Xray 运行中 · 本机' + (x.running ? '正常' : '已停止') + '</div>' +
       '<svg class="hero-ring" viewBox="0 0 36 36">' +
       '<circle cx="18" cy="18" r="14" fill="none" stroke="rgba(124,142,255,.16)" stroke-width="3.5"/>' +
       '<circle cx="18" cy="18" r="14" fill="none" stroke="' + ringColor + '" stroke-width="3.5" stroke-linecap="round" stroke-dasharray="' + dash + '" transform="rotate(-90 18 18)"/>' +
@@ -2067,45 +2151,58 @@
     $('homeChartBox').innerHTML = homeChart ? buildHomeChart(homeChart.points) : '<div class="empty-state">加载流量数据…</div>';
     $('homeRanges').querySelectorAll('button[data-hrange]').forEach(b => b.classList.toggle('on', b.dataset.hrange === homeRange));
 
-    // 节点信息面板
+    // 线路状态面板
     const chipHtml = (d.inbounds || []).map(i =>
       '<span class="tag ' + (i.protocol === 'vless' ? 'violet' : '') + '" title="' + esc((i.listen || '0.0.0.0') + ':' + i.port) + '">' + esc(i.name) + ' · ' + (i.public_port || i.port) + '</span>').join('') || '<span class="dim">无</span>';
+    const lineRows = lines.map(l => {
+      const ls = homeLineState(l);
+      const cs = l.clients || [];
+      const active = cs.filter(c => c.status === 'active').length;
+      return '<div class="home-line-row">' +
+        '<span class="status ' + ls.cls + '"><span class="dot"></span>' + ls.text + '</span>' +
+        '<div class="hl-main"><div class="hl-name">' + esc(l.name) +
+          '<span class="tag ' + (l.type === 'local' ? 'violet' : '') + '">' + (l.type === 'local' ? '主控' : '从端') + '</span>' +
+        '</div>' +
+        '<div class="hl-meta">' + esc(l.host || '—') + ' · 客户端 ' + active + '/' + cs.length + ' 正常' +
+          ' · Xray ' + (l.xray && l.xray.version ? esc(l.xray.version) : (l.xray && l.xray.running ? '运行中' : '—')) + '</div></div>' +
+        '</div>';
+    }).join('');
     $('homeNodePanel').innerHTML =
-      '<div class="panel-head"><h2>' + ICON_SERVER + '节点信息</h2>' +
-      '<div class="home-node-actions"><span class="status ' + (x.running ? 'ok' : 'bad') + '"><span class="dot"></span>' + (x.running ? '运行中' : '已停止') + '</span>' +
-      '<button class="mini-act" data-act="restart">重启</button></div></div>' +
-      '<div class="info-row"><span class="k">Xray 版本</span><span class="v">' + esc(x.version || '未知') + '</span></div>' +
-      '<div class="info-row"><span class="k">运行时间</span><span class="v">' + (x.running ? fmtUptime(x.started_at) : '—') + '</span></div>' +
-      '<div class="info-row"><span class="k">监听入站</span><span class="inbound-chips">' + chipHtml + '</span></div>' +
-      '<div class="info-row"><span class="k">线路地址</span><span class="v">' + esc(nodeHost) + '</span></div>' +
-      '<div class="info-row"><span class="k">订阅前缀</span><span class="v"><code title="' + esc(d.settings.sub_base) + '">' + esc(d.settings.sub_base) + '</code></span></div>' +
-      '<div class="info-row"><span class="k">客户端</span><span class="v">' + counts.active + ' 个正常 <span class="dim" style="font-weight:400">· ' + abnormal + ' 个停用 / 异常</span></span></div>';
+      '<div class="panel-head"><h2>' + ICON_SERVER + '线路状态</h2>' +
+      '<div class="home-node-actions"><span class="status ' + (x.running ? 'ok' : 'bad') + '"><span class="dot"></span>本机' + (x.running ? '运行中' : '已停止') + '</span>' +
+      '<button class="mini-act" data-act="restart">重启本机</button></div></div>' +
+      '<div class="home-line-list">' + lineRows + '</div>' +
+      '<div class="info-row"><span class="k">本机版本</span><span class="v">' + esc(x.version || '未知') + ' · ' + (x.running ? fmtUptime(x.started_at) : '未运行') + '</span></div>' +
+      '<div class="info-row"><span class="k">本机入站</span><span class="inbound-chips">' + chipHtml + '</span></div>' +
+      '<div class="info-row"><span class="k">订阅前缀</span><span class="v"><code title="' + esc(d.settings.sub_base) + '">' + esc(d.settings.sub_base) + '</code></span></div>';
 
-    // 客户端概览表
+    // 客户端概览表（主控 + 所有从端）
     const now = d.server_time;
     $('homeClientRows').innerHTML = clients.map((c, i) => {
       const exp = fmtExpireInfo(c.expire_at, now);
       const st = statusOf(c);
       const quota = c.quota_bytes > 0 ? ' / ' + fmtBytes(c.quota_bytes) : '';
+      const inbProto = c.inbound_name ? ((c.inbound || '').startsWith('vmess') ? 'vmess' : 'vless') : '';
       return '<tr>' +
         '<td><div class="who"><div class="avatar ' + avatarClass(i) + '">' + esc(initialOf(c.name)) + '</div>' +
-        '<div><div class="nm">' + (c.pinned ? '<span class="pin-mini" title="已置顶">' + ICON_PIN + '</span>' : '') + esc(c.name) + '</div><div class="sub">线路别名 · ' + esc(c.alias_effective || c.name) + '</div></div></div></td>' +
-        '<td><span class="tag ' + ((inboundByKey(c.inbound) || {}).protocol === 'vless' ? 'violet' : '') + '">' + esc(c.inbound_name || c.inbound) + '</span></td>' +
+        '<div><div class="nm">' + (c.pinned ? '<span class="pin-mini" title="已置顶">' + ICON_PIN + '</span>' : '') + esc(c.name) + '</div><div class="sub">线路 · ' + esc(c.line_name || c.alias_effective || '') + '</div></div></div></td>' +
+        '<td><span class="tag ' + (c.line_type === 'local' ? 'violet' : '') + '">' + esc(c.line_name || '—') + '</span></td>' +
+        '<td><span class="tag ' + (c.inbound && c.inbound.startsWith('vmess') ? '' : 'violet') + '">' + esc(c.inbound_name || c.inbound) + '</span></td>' +
         '<td><span class="status ' + st.cls + '"><span class="dot"></span>' + st.text + '</span></td>' +
         '<td class="small">' + (c.expire_at ? exp.html : '<span class="muted">永久有效</span>') + '</td>' +
         '<td class="small"><span style="color:#8ab8ff">↑ ' + fmtBytes(c.used_up) + '</span> · <span style="color:#7de8c3">↓ ' + fmtBytes(c.used_down) + '</span>' + quota + '</td>' +
         '</tr>';
-    }).join('') || '<tr><td colspan="5" class="muted" style="text-align:center;padding:18px">暂无客户端</td></tr>';
+    }).join('') || '<tr><td colspan="6" class="muted" style="text-align:center;padding:18px">暂无客户端</td></tr>';
   }
 
   async function loadHomeTraffic(showErr) {
     if (homeLoading) { homePending = true; return; }
     homeLoading = true;
     try {
-      const base = await api('/api/traffic?range=7d&client=all');
+      const base = await api('/api/traffic?range=7d&line=all&client=all');
       homeBase = base;
       if (homeRange === '7d') homeChart = base;
-      else homeChart = await api('/api/traffic?range=' + encodeURIComponent(homeRange) + '&client=all');
+      else homeChart = await api('/api/traffic?range=' + encodeURIComponent(homeRange) + '&line=all&client=all');
       if (state && currentView === 'home') renderHome();
     } catch (e) {
       if (showErr) toast(e.message, true);
@@ -3118,15 +3215,15 @@
           hint.textContent = '已存在同名客户端「' + existing.name + '」，但它已关联订阅「' + bound + '」，无法在此订阅中使用。';
           hint.className = 'lo-hint warn';
         } else if (selected) {
-          hint.textContent = '将绑定已有同名客户端「' + existing.name + '」并保留其原凭据、已用流量与到期时间。';
+          hint.textContent = '将绑定已有同名客户端「' + existing.name + '」并保留原凭据与已用流量；若修改下方线路统一配置并保存，会同步覆盖其有效期 / 配额 / 重置周期。';
           hint.className = 'lo-hint bind';
         } else {
-          hint.textContent = '线路上已有同名客户端「' + existing.name + '」；勾选后将直接绑定，不修改其凭据、流量与到期。';
+          hint.textContent = '线路上已有同名客户端「' + existing.name + '」；勾选后将直接绑定，不修改其凭据与已用流量。';
           hint.className = 'lo-hint bind';
         }
         return;
       }
-      hint.textContent = '将自动创建同名客户端「' + name + '」并绑定（套用下方默认有效期 / 流量上限 / 重置周期）。';
+      hint.textContent = '将自动创建同名客户端「' + name + '」并绑定（套用下方线路统一配置：有效期 / 流量上限 / 重置周期）。';
       hint.className = 'lo-hint create';
     });
   }
@@ -3165,9 +3262,26 @@
     $('subName').disabled = isEdit;
     $('subGroup').value = isEdit ? (sub.group_name || '') : '';
     $('subNote').value = isEdit ? (sub.note || '') : '';
-    $('subDays').value = '0';
-    $('subQuota').value = '0';
-    $('subReset').value = '';
+    subLimitsDirty = !isEdit;
+    let initDays = 0, initQuota = 0, initReset = '';
+    if (isEdit && sub && (sub.lines || []).length) {
+      const now = (subsData && subsData.server_time) || (state && state.server_time) || Math.floor(Date.now() / 1000);
+      const choices = allLineChoices();
+      const ln = sub.lines[0];
+      const choice = choices.find(x => x.id === ln.line_id);
+      const c = choice && (choice.clients || []).find(x => x.id === ln.client_id || x.name === ln.client_name);
+      if (c) {
+        initDays = c.expire_at ? Math.max(0, Math.ceil((c.expire_at - now) / 86400)) : 0;
+        initQuota = c.quota_bytes ? Math.round((c.quota_bytes / GI) * 100) / 100 : 0;
+        initReset = c.reset_period || '';
+      }
+    }
+    $('subDays').value = String(initDays);
+    $('subQuota').value = String(initQuota);
+    $('subReset').value = initReset;
+    $('subLimitsHint').textContent = isEdit
+      ? '已按第一条线路当前配置预填；修改任意一项并保存，会把三项统一覆盖到全部线路客户端；不改则保持各线路现有配置'
+      : '创建时会把这里填写的内容统一套用到每条线路的客户端（已有的同名客户端也会被覆盖为相同设置）';
     $('subErr').textContent = '';
     $('subSave').disabled = false;
     $('subSave').textContent = isEdit ? '保存修改' : '创建订阅';
@@ -3207,10 +3321,13 @@
     const btn = $('subSave');
     btn.disabled = true;
     const payload = { name: name, group_name: group, note: note, lines: lines, expire_days: days, quota_gb: quota, reset_period: resetPeriod };
+    if (subModalMode === 'edit') {
+      payload.apply_limits = !!subLimitsDirty;
+    }
     try {
       if (subModalMode === 'edit') {
         await api('/api/subscriptions/' + encodeURIComponent(subModalSubId) + '/update', { method: 'POST', body: JSON.stringify(payload) });
-        toast('订阅已保存');
+        toast(subLimitsDirty ? '订阅已保存，各线路限额已统一更新' : '订阅已保存');
       } else {
         await api('/api/subscriptions', { method: 'POST', body: JSON.stringify(payload) });
         toast('订阅已创建');
@@ -3281,12 +3398,16 @@
   // ================= 流量统计 =================
   async function loadTraffic(showErr) {
     if (trafficLoading) return;
-    if (trafficClient !== 'all' && state && !state.clients.some(c => c.id === trafficClient)) {
-      trafficClient = 'all';
-    }
+    const lines = overviewLines();
+    if (trafficLine !== 'all' && !lines.some(l => l.id === trafficLine)) trafficLine = 'all';
+    const lineClients = [];
+    lines.forEach(l => {
+      if (trafficLine === 'all' || l.id === trafficLine) (l.clients || []).forEach(c => lineClients.push(c));
+    });
+    if (trafficClient !== 'all' && !lineClients.some(c => c.id === trafficClient)) trafficClient = 'all';
     trafficLoading = true;
     try {
-      const q = '?range=' + encodeURIComponent(trafficRange) + '&client=' + encodeURIComponent(trafficClient);
+      const q = '?range=' + encodeURIComponent(trafficRange) + '&line=' + encodeURIComponent(trafficLine) + '&client=' + encodeURIComponent(trafficClient);
       trafficData = await api('/api/traffic' + q);
       renderTraffic();
     } catch (e) {
@@ -3298,22 +3419,37 @@
   function renderTraffic() {
     const d = trafficData;
     if (!d) return;
+    const lines = overviewLines();
+    const lineSel = $('trafficLine');
+    const lineHtml = ['<option value="all">全部线路</option>'].concat(
+      lines.map(l => '<option value="' + esc(l.id) + '">' + esc(l.name) + (l.type === 'local' ? '（主控）' : '（从端）') + '</option>')).join('');
+    if (lineSel.innerHTML !== lineHtml) lineSel.innerHTML = lineHtml;
+    if ([...lineSel.options].some(o => o.value === trafficLine)) lineSel.value = trafficLine;
+    else { trafficLine = 'all'; lineSel.value = 'all'; }
+
     const sel = $('trafficClient');
-    if (state) {
-      const html = ['<option value="all">全部客户</option>'].concat(
-        state.clients.map(c => '<option value="' + esc(c.id) + '">' + esc(c.name) + '</option>')).join('');
-      if (sel.innerHTML !== html) sel.innerHTML = html;
-      if ([...sel.options].some(o => o.value === trafficClient)) sel.value = trafficClient;
-      else { trafficClient = 'all'; sel.value = 'all'; }
-    }
+    const lineClients = [];
+    lines.forEach(l => {
+      if (trafficLine === 'all' || l.id === trafficLine) {
+        (l.clients || []).forEach(c => lineClients.push(Object.assign({ line_name: l.name }, c)));
+      }
+    });
+    const clientHtml = ['<option value="all">全部客户端</option>'].concat(
+      lineClients.map(c => '<option value="' + esc(c.id) + '">' + (trafficLine === 'all' ? esc(c.line_name + ' / ') : '') + esc(c.name) + '</option>')).join('');
+    if (sel.innerHTML !== clientHtml) sel.innerHTML = clientHtml;
+    if ([...sel.options].some(o => o.value === trafficClient)) sel.value = trafficClient;
+    else { trafficClient = 'all'; sel.value = 'all'; }
+
     [...$('trafficRanges').querySelectorAll('button')].forEach(b => {
       b.classList.toggle('on', b.dataset.range === trafficRange);
     });
     $('trUp').textContent = fmtBytes(d.summary.up);
     $('trDown').textContent = fmtBytes(d.summary.down);
     $('trTotal').textContent = fmtBytes(d.summary.total);
-    const clientName = trafficClient === 'all' ? '全部客户' : ((state && (state.clients.find(c => c.id === trafficClient) || {}).name) || '');
-    $('trafficHint').textContent = (RANGE_NAMES[d.range] || d.range) + ' · ' + clientName;
+    const lineName = trafficLine === 'all' ? '全部线路' : ((lines.find(l => l.id === trafficLine) || {}).name || d.line || '');
+    const picked = lineClients.find(c => c.id === trafficClient);
+    const clientName = trafficClient === 'all' ? '全部客户端' : ((picked && picked.name) || '');
+    $('trafficHint').textContent = (RANGE_NAMES[d.range] || d.range) + ' · ' + lineName + ' · ' + clientName;
 
     const pts = d.points || [];
     const W = 920, H = 240, padL = 64, padR = 12, padT = 12, padB = 28;
@@ -3357,12 +3493,26 @@
       svg.push('</svg>');
     }
     $('trafficChart').innerHTML = hasData ? svg.join('') :
-      '<div class="empty-state">该范围内暂无流量记录（历史从本版本部署后开始累计）</div>';
+      '<div class="empty-state">该范围内暂无流量记录（本机历史沿用原记录，从端流量从本版本部署后开始累计）</div>';
+
+    $('trafficLinesBody').innerHTML = (d.lines || []).map(ln => {
+      const xr = ln.xray || {};
+      let st, cls;
+      if (ln.line_type === 'local') { st = xr.running ? '运行中' : '已停止'; cls = xr.running ? 'ok' : 'bad'; }
+      else if (ln.conflict) { st = '状态冲突'; cls = 'bad'; }
+      else if (!ln.online) { st = '离线'; cls = 'off'; }
+      else { st = xr.running ? '运行中' : 'Xray 停止'; cls = xr.running ? 'ok' : 'bad'; }
+      return '<tr' + (ln.id === trafficLine ? ' style="background:rgba(124,92,255,.08)"' : '') + '>' +
+        '<td><b>' + esc(ln.name) + '</b> <span class="tag ' + (ln.line_type === 'local' ? 'violet' : '') + '">' + (ln.line_type === 'local' ? '主控' : '从端') + '</span></td>' +
+        '<td><span class="status ' + cls + '"><span class="dot"></span>' + st + '</span></td>' +
+        '<td>' + Number(ln.client_count || 0) + '</td>' +
+        '<td>' + fmtBytes(ln.up) + '</td><td>' + fmtBytes(ln.down) + '</td><td><b>' + fmtBytes(ln.total) + '</b></td><td>' + fmtBytes(ln.month_total) + '</td></tr>';
+    }).join('') || '<tr><td colspan="7" class="muted" style="text-align:center;padding:16px">暂无线路</td></tr>';
 
     $('trafficClientsBody').innerHTML = (d.clients || []).map(c =>
-      '<tr><td><b>' + esc(c.name) + '</b></td><td>' + fmtBytes(c.up) + '</td><td>' + fmtBytes(c.down) + '</td>' +
+      '<tr><td><b>' + esc(c.name) + '</b></td><td><span class="tag ' + (c.line_type === 'local' ? 'violet' : '') + '">' + esc(c.line_name || '—') + '</span></td><td>' + fmtBytes(c.up) + '</td><td>' + fmtBytes(c.down) + '</td>' +
       '<td>' + fmtBytes(c.total) + '</td><td>' + fmtBytes(c.month_total) + '</td></tr>').join('') ||
-      '<tr><td colspan="5" class="muted" style="text-align:center;padding:16px">暂无客户端</td></tr>';
+      '<tr><td colspan="6" class="muted" style="text-align:center;padding:16px">暂无客户端</td></tr>';
 
     const months = (d.monthly || []).slice().reverse();
     $('trafficMonthlyBody').innerHTML = months.map(m =>
@@ -3388,9 +3538,65 @@
     return h;
   }
 
+  function logSourceNodes() {
+    return (state && state.nodes) || [];
+  }
+  function currentLogSourceName() {
+    if (logSource === 'local') return lineNameLocal() + '（主控本机）';
+    const n = logSourceNodes().find(x => x.id === logSource);
+    return n ? (n.name + '（从端）') : '从端';
+  }
+  function renderLogSourceOptions() {
+    const sel = $('logSource');
+    if (!sel) return;
+    const nodes = logSourceNodes();
+    if (logSource !== 'local' && !nodes.some(n => n.id === logSource)) {
+      logSource = 'local';
+      remoteLogsData = null;
+    }
+    const html = ['<option value="local">' + esc(lineNameLocal()) + '（主控本机）</option>'].concat(
+      nodes.map(n => '<option value="' + esc(n.id) + '">' + esc(n.name) + '（从端' + (n.online ? '' : ' · 离线') + '）</option>')).join('');
+    if (sel.innerHTML !== html) sel.innerHTML = html;
+    sel.value = logSource;
+    const linesSel = $('logLines');
+    if (linesSel) linesSel.value = String(logLines);
+  }
+  async function fetchRemoteLogs(showErr) {
+    if (logSource === 'local' || logFetching) return;
+    const sourceAtStart = logSource;
+    logFetching = true;
+    try {
+      const d = await api('/api/nodes/' + encodeURIComponent(logSource) + '/logs?lines=' + encodeURIComponent(logLines) + '&level=all');
+      if (logSource !== sourceAtStart) return;
+      remoteLogsData = d;
+      if (currentView === 'logs' && state) renderLogs(true);
+    } catch (e) {
+      if (e.status === 401) { showLogin(); return; }
+      if (showErr) toast(e.message, true);
+      if (currentView === 'logs' && state) renderLogs(true);
+    } finally {
+      logFetching = false;
+    }
+  }
+  async function loadLogsView() {
+    renderLogSourceOptions();
+    remoteLogsData = null;
+    renderLogs(true);
+    if (logSource !== 'local') await fetchRemoteLogs(true);
+  }
+
   function renderLogs(force) {
-    const x = (state && state.xray) || {};
-    const raw = Array.isArray(x.logs) ? x.logs : [];
+    renderLogSourceOptions();
+    const isRemote = logSource !== 'local';
+    const nodeInfo = isRemote ? logSourceNodes().find(n => n.id === logSource) : null;
+    const remoteReady = isRemote && remoteLogsData && remoteLogsData.node_id === logSource;
+    const x = isRemote
+      ? { running: remoteReady ? !!remoteLogsData.running : (nodeInfo && nodeInfo.xray ? !!nodeInfo.xray.running : false),
+          version: remoteReady ? (remoteLogsData.version || '') : ((nodeInfo && nodeInfo.xray && nodeInfo.xray.version) || ''),
+          started_at: remoteReady ? remoteLogsData.started_at : 0 }
+      : ((state && state.xray) || {});
+    let raw = !isRemote ? ((state && state.xray && Array.isArray(state.xray.logs)) ? state.xray.logs : []) : (remoteReady ? (remoteLogsData.logs || []) : []);
+    if (logLines > 0 && raw.length > logLines) raw = raw.slice(-logLines);
     logsParsed = raw.map(parseLogLine);
     const total = logsParsed.length;
     const cnt = { info: 0, warn: 0, error: 0 };
@@ -3402,21 +3608,27 @@
     $('logLvlSeg').querySelectorAll('button[data-lvl]').forEach(b => b.classList.toggle('on', b.dataset.lvl === logLevel));
 
     const running = !!x.running;
+    const srcName = currentLogSourceName();
     $('logHeaderPulse').className = 'pulse' + (running ? '' : ' bad');
-    $('logLivePill').innerHTML = '<span class="pulse" style="width:6px;height:6px;box-shadow:none' + (running ? '' : ';background:#fb7185') + '"></span>' + (running ? '实时' : '已停止');
+    $('logHeaderPill').textContent = isRemote
+      ? (remoteReady ? ('从端日志 · 抓取于 ' + fmtDateTime(remoteLogsData.fetched_at)) : (logFetching ? '正在获取从端日志…' : '从端日志'))
+      : '实时跟随中 · 15 秒刷新';
+    $('logSub').textContent = '最近 ' + logLines + ' 行 · ' + srcName + (isRemote ? ' · 通过主从长轮询命令读取从端 Xray 内存缓冲' : ' · 读取本机 Xray 进程内存缓冲');
+    $('logTermTitle').textContent = 'xray run -c /etc/xray/config.json · ' + srcName;
+    $('logLivePill').innerHTML = '<span class="pulse" style="width:6px;height:6px;box-shadow:none' + (running ? '' : ';background:#fb7185') + '"></span>' + (isRemote ? (remoteReady ? '已抓取' : '抓取中') : (running ? '实时' : '已停止'));
 
     const q = logSearch.toLowerCase();
     const visible = logsParsed.filter(l =>
       (logLevel === 'all' || l.lvl === logLevel) &&
       (!q || l.raw.toLowerCase().includes(q)));
     logsVisible = visible;
-    const sig = logLevel + '|' + q + '|' + raw.join('\n');
+    const sig = logSource + '|' + logLines + '|' + logLevel + '|' + q + '|' + raw.join('\n');
     const body = $('logTermBody');
     if (force || sig !== lastLogsSig) {
       lastLogsSig = sig;
       const oldTop = body.scrollTop;
       if (!visible.length) {
-        body.innerHTML = '<div class="log-empty">' + (total ? '没有匹配当前筛选条件的日志行' : '暂无日志') + '</div>';
+        body.innerHTML = '<div class="log-empty">' + (isRemote && !remoteReady ? (logFetching ? '正在从从端获取日志…' : '尚未获取到从端日志，点击右上角刷新重试') : (total ? '没有匹配当前筛选条件的日志行' : '暂无日志')) + '</div>';
       } else {
         body.innerHTML = visible.map((l, i) =>
           '<div class="log-line ' + l.lvl + '" title="' + esc(l.raw) + '">' +
@@ -3428,7 +3640,17 @@
       if (logAutoScroll) body.scrollTop = body.scrollHeight;
       else body.scrollTop = oldTop;
     }
-    $('logFootInfo').textContent = '显示 ' + visible.length + ' / ' + total + ' 行 · 最后更新 ' + nowTime();
+    $('logFootInfo').textContent = '显示 ' + visible.length + ' / ' + total + ' 行 · ' +
+      (isRemote ? (remoteReady ? ('获取于 ' + fmtDateTime(remoteLogsData.fetched_at)) : '等待从端响应') : ('最后更新 ' + nowTime()));
+    const bufLines = isRemote
+      ? (remoteReady ? (remoteLogsData.buffered_lines || total) : 0)
+      : ((state && state.xray && state.xray.logs) ? state.xray.logs.length : 0);
+    $('logSourceInfo').innerHTML =
+      '<div class="side-info-row"><span class="k">来源</span><span class="v">' + esc(srcName) + '</span></div>' +
+      '<div class="side-info-row"><span class="k">缓冲行数</span><span class="v">' + bufLines + ' 行（展示最近 ' + logLines + ' 行）</span></div>' +
+      '<div class="side-info-row"><span class="k">刷新方式</span><span class="v">' + (isRemote ? '从端长轮询命令' : '复用面板轮询') + '</span></div>' +
+      '<div class="side-info-row"><span class="k">Xray 状态</span><span class="v">' + (running ? '运行中' : '已停止') + (x.version ? ' · ' + esc(x.version) : '') + '</span></div>' +
+      (isRemote ? '<div class="side-info-row"><span class="k">沿用缓冲</span><span class="v">' + (remoteReady ? '从端最近 500 行（服务端可筛选警告/错误）' : '获取中') + '</span></div>' : '');
 
     const maxCnt = Math.max(total, 1);
     const stats = [['info', 'Info', '#4ade80', cnt.info], ['warn', '警告', '#fbbf24', cnt.warn], ['error', '错误', '#fb7185', cnt.error]];
@@ -3436,7 +3658,12 @@
       '<div class="lvl-stat"><span class="dot" style="background:' + color + '"></span><span class="nm">' + nm + '</span>' +
       '<span class="bar-mini"><i style="width:' + (v / maxCnt * 100).toFixed(1) + '%;background:' + color + '"></i></span><b>' + v + '</b></div>').join('');
 
-    const clientNames = ((state && state.clients) || []).map(c => c.name).slice(0, 6);
+    let clientNames = [];
+    if (isRemote) {
+      clientNames = ((nodeInfo && nodeInfo.clients) || []).map(c => c.name).slice(0, 6);
+    } else {
+      clientNames = ((state && state.clients) || []).map(c => c.name).slice(0, 6);
+    }
     let chips = '<button class="chip-btn ' + (!logSearch && logLevel === 'all' ? 'on' : '') + '" data-qtype="all">全部</button>';
     clientNames.forEach(n => {
       chips += '<button class="chip-btn ' + (logLevel === 'all' && q === n.toLowerCase() ? 'on' : '') + '" data-qtype="client" data-q="' + esc(n) + '">' + esc(n) + '</button>';
@@ -3447,14 +3674,38 @@
   }
 
   // ================= Xray 配置 =================
+  let configTarget = 'local';
   function setMsg(el, text, cls) {
     el.textContent = text || '';
     el.className = 'cfgmsg grow' + (cls ? ' ' + cls : '');
   }
+  function renderConfigTargetOptions() {
+    const sel = $('configTarget');
+    if (!sel) return;
+    const nodes = (state && state.nodes) || [];
+    if (configTarget !== 'local' && !nodes.some(n => n.id === configTarget)) configTarget = 'local';
+    const html = ['<option value="local">' + esc(lineNameLocal()) + '（主控本机）</option>'].concat(
+      nodes.map(n => '<option value="' + esc(n.id) + '">' + esc(n.name) + '（从端' + (n.conflict ? ' · 状态冲突' : (n.online ? '' : ' · 离线')) + '）</option>')).join('');
+    if (sel.innerHTML !== html) sel.innerHTML = html;
+    sel.value = configTarget;
+    const n = nodes.find(x => x.id === configTarget);
+    $('configTargetHint').textContent = n
+      ? ('将通过长轮询命令读取/修改从端「' + n.name + '」的 Xray 配置，保存前在从端校验并自动回滚' + (n.online && !n.conflict ? '' : '（当前离线或有冲突，实时读写会失败）'))
+      : '本机主控（直接读写本机配置并重载本机 Xray）';
+  }
+  function configAPIBase(kind) {
+    const leaf = kind === 'global-config' ? 'global-config' : 'inbounds';
+    return configTarget === 'local' ? ('/api/' + leaf) : ('/api/nodes/' + encodeURIComponent(configTarget) + '/' + leaf);
+  }
+  async function loadConfigView() {
+    renderConfigTargetOptions();
+    if (currentView !== 'config') return;
+    await Promise.all([loadGlobalConfig(), loadInbounds()]);
+  }
 
   async function loadGlobalConfig() {
     try {
-      const d = await api('/api/global-config');
+      const d = await api(configAPIBase('global-config'));
       $('globalConfigText').value = JSON.stringify(d.config, null, 2);
       const ov = Object.keys(d.overridden || {}).filter(k => d.overridden[k]);
       setMsg($('globalConfigMsg'), ov.length ? ('当前已覆盖: ' + ov.join(', ')) : '当前使用面板默认配置（保存后变为自定义覆盖）');
@@ -3473,9 +3724,9 @@
     const payload = { log: obj.log, dns: obj.dns, routing: obj.routing, outbounds: obj.outbounds };
     $('btnSaveGlobal').disabled = true;
     try {
-      await api('/api/global-config', { method: 'POST', body: JSON.stringify(payload) });
-      setMsg($('globalConfigMsg'), '已保存并应用', 'ok');
-      toast('全局配置已应用');
+      await api(configAPIBase('global-config'), { method: 'POST', body: JSON.stringify(payload) });
+      setMsg($('globalConfigMsg'), configTarget === 'local' ? '已保存并应用' : '已下发到从端并应用', 'ok');
+      toast(configTarget === 'local' ? '全局配置已应用' : '从端全局配置已应用');
       await loadGlobalConfig();
       await refresh();
     } catch (e) {
@@ -3487,7 +3738,7 @@
 
   async function loadInbounds() {
     try {
-      const d = await api('/api/inbounds');
+      const d = await api(configAPIBase('inbounds'));
       $('inboundsText').value = JSON.stringify(d, null, 2);
       setMsg($('inboundsMsg'), '');
     } catch (e) { setMsg($('inboundsMsg'), e.message, 'err'); }
@@ -3886,6 +4137,10 @@
   $('subSave').addEventListener('click', saveSubModal);
   $('subName').addEventListener('input', updateSubLineHints);
   $('subLinesList').addEventListener('change', updateSubLineHints);
+  ['subDays', 'subQuota', 'subReset'].forEach(id => {
+    $(id).addEventListener('input', () => { subLimitsDirty = true; });
+    $(id).addEventListener('change', () => { subLimitsDirty = true; });
+  });
   $('subGrid').addEventListener('click', (ev) => {
     const b = ev.target.closest('[data-sub-act]');
     if (b) handleSubAction(b.dataset.subAct, b);
@@ -4158,6 +4413,7 @@
         '<div class="snap-meta">' + Number(s.client_count || 0) + ' 个客户端 · ' + esc(ago) + '</div></div>' +
         '<span class="snap-time" title="' + esc(when) + '">' + esc(when) + '</span>' +
         '<button class="btn sm" data-snap-id="' + esc(s.id) + '" data-snap-reason="' + esc(reason) + '">回滚</button>' +
+        '<button class="btn sm" data-snap-del="' + esc(s.id) + '" data-snap-reason="' + esc(reason) + '">删除</button>' +
         '</div>';
     }).join('');
   }
@@ -4227,7 +4483,10 @@
       return;
     }
     const when = obj.exported_at ? fmtDateTime(obj.exported_at) : '未知时间';
-    if (!(await confirmDialog({ title: '导入备份', message: '确定导入这份备份吗？\n\n导出时间：' + when + '\n\n当前配置会先自动创建快照；管理员账号、监听端口/路径和 Xray 路径保持不变；恢复成功后 Xray 将重载，如果校验失败会自动回滚。', confirmText: '确认导入' }))) {
+    const fed = (obj.state && obj.state.federation) || {};
+    const nodeCount = (fed.nodes || []).length;
+    const subCount = (fed.subscriptions || []).length;
+    if (!(await confirmDialog({ title: '导入备份', message: '确定导入这份备份吗？\n\n导出时间：' + when + '\n备份中包含：' + nodeCount + ' 条从端线路、' + subCount + ' 个订阅\n\n当前配置会先自动创建快照；管理员账号、监听端口/路径和 Xray 路径保持不变；主控模式会恢复主从线路、订阅与流量历史，并清空旧命令队列等待节点重新上线；恢复成功后 Xray 将重载，失败会自动回滚。', confirmText: '确认导入' }))) {
       $('backupFileInput').value = '';
       return;
     }
@@ -4249,11 +4508,27 @@
   });
 
   $('snapshotList').addEventListener('click', async (ev) => {
+    const delBtn = ev.target.closest('button[data-snap-del]');
+    if (delBtn) {
+      const delId = delBtn.dataset.snapDel;
+      const delReason = delBtn.dataset.snapReason || '配置快照';
+      if (!(await confirmDialog({ title: '删除配置快照', message: '确定删除快照「' + delReason + '」吗？\n\n删除后无法再回滚到这一版本；不影响当前配置、主从线路与订阅关系。', confirmText: '确认删除' }))) return;
+      delBtn.disabled = true;
+      try {
+        const res = await api('/api/snapshots/' + encodeURIComponent(delId) + '/delete', { method: 'POST', body: '{}' });
+        toast('快照已删除');
+        if (res.snapshots) renderSnapshots(res.snapshots); else await loadSnapshots();
+      } catch (e) {
+        if (e.status === 401) showLogin(); else toast(e.message || '删除快照失败', true);
+        delBtn.disabled = false;
+      }
+      return;
+    }
     const btn = ev.target.closest('button[data-snap-id]');
     if (!btn) return;
     const id = btn.dataset.snapId;
     const reason = btn.dataset.snapReason || '配置快照';
-    if (!(await confirmDialog({ title: '回滚配置快照', message: '确定回滚到快照「' + reason + '」吗？\n\n当前配置会先自动保存一个快照；现有客户端的已用流量计数会保留；回滚后 Xray 将重载，失败会自动恢复当前配置。', confirmText: '确认回滚' }))) return;
+    if (!(await confirmDialog({ title: '回滚配置快照', message: '确定回滚到快照「' + reason + '」吗？\n\n当前配置会先自动保存一个快照；现有客户端的已用流量计数会保留；主从线路、订阅关系与从端配置保持不变；回滚后 Xray 将重载，失败会自动恢复当前配置。', confirmText: '确认回滚' }))) return;
     const oldText = btn.textContent;
     btn.disabled = true;
     btn.textContent = '回滚中…';
@@ -4299,6 +4574,11 @@
     [...$('trafficRanges').querySelectorAll('button')].forEach(b => b.classList.toggle('on', b === btn));
     loadTraffic(true);
   });
+  $('trafficLine').addEventListener('change', () => {
+    trafficLine = $('trafficLine').value || 'all';
+    trafficClient = 'all';
+    loadTraffic(true);
+  });
   $('trafficClient').addEventListener('change', () => {
     trafficClient = $('trafficClient').value || 'all';
     loadTraffic(true);
@@ -4329,7 +4609,24 @@
     logAutoScroll = $('logAutoScroll').checked;
     if (logAutoScroll) { const body = $('logTermBody'); body.scrollTop = body.scrollHeight; }
   });
+  $('logSource').addEventListener('change', () => {
+    logSource = $('logSource').value || 'local';
+    remoteLogsData = null;
+    lastLogsSig = '';
+    if (state && currentView === 'logs') loadLogsView();
+  });
+  $('logLines').addEventListener('change', () => {
+    logLines = Number($('logLines').value) || 200;
+    lastLogsSig = '';
+    if (!state || currentView !== 'logs') return;
+    renderLogs(true);
+    if (logSource !== 'local') fetchRemoteLogs(true);
+  });
   $('btnLogsRefresh').addEventListener('click', async () => {
+    if (logSource !== 'local') {
+      await fetchRemoteLogs(true);
+      return;
+    }
     await refresh();
     if (currentView === 'logs') renderLogs(true);
   });
@@ -4354,12 +4651,17 @@
   });
 
   // Xray 配置
+  $('configTarget').addEventListener('change', () => {
+    configTarget = $('configTarget').value || 'local';
+    renderConfigTargetOptions();
+    loadConfigView();
+  });
   $('btnSaveGlobal').addEventListener('click', saveGlobalConfig);
   $('btnReloadGlobal').addEventListener('click', loadGlobalConfig);
   $('btnResetGlobal').addEventListener('click', async () => {
-    if (!(await confirmDialog({ title: '恢复默认配置', message: '确定恢复全局配置为面板默认值吗？', confirmText: '确认恢复' }))) return;
+    if (!(await confirmDialog({ title: '恢复默认配置', message: '确定恢复' + (configTarget === 'local' ? '本机' : '所选从端') + '的全局配置为面板默认值吗？', confirmText: '确认恢复' }))) return;
     try {
-      await api('/api/global-config', { method: 'POST', body: JSON.stringify({ reset: true }) });
+      await api(configAPIBase('global-config'), { method: 'POST', body: JSON.stringify({ reset: true }) });
       toast('已恢复默认配置');
       await loadGlobalConfig();
       await refresh();
@@ -4374,8 +4676,8 @@
     if (!Array.isArray(arr)) { setMsg($('inboundsMsg'), '需要 JSON 数组（入站定义列表）', 'err'); return; }
     $('btnSaveInbounds').disabled = true;
     try {
-      await api('/api/inbounds', { method: 'POST', body: JSON.stringify(arr) });
-      setMsg($('inboundsMsg'), '已保存并应用，Xray 已重载', 'ok');
+      await api(configAPIBase('inbounds'), { method: 'POST', body: JSON.stringify(arr) });
+      setMsg($('inboundsMsg'), configTarget === 'local' ? '已保存并应用，Xray 已重载' : '已下发到从端并应用，从端 Xray 已重载', 'ok');
       toast('入站配置已应用');
       await loadInbounds();
       await refresh();

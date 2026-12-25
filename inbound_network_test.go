@@ -61,8 +61,8 @@ func TestShareLinksUsePublicPort(t *testing.T) {
 	if link := buildShareLink(c, def, "oc.example.com"); !strings.Contains(link, "@oc.example.com:443?") {
 		t.Fatalf("vless link should use public port 443: %s", link)
 	}
-	if yaml := buildClashYAML(c, def, "oc.example.com"); !strings.Contains(yaml, "port: 443") {
-		t.Fatalf("clash yaml should use public port 443: %s", yaml)
+	if yaml := buildClashYAML(c, def, "oc.example.com"); !strings.Contains(yaml, "port: 443") || !strings.Contains(yaml, "proxy-groups:") || !strings.Contains(yaml, "MATCH,节点选择") || !strings.Contains(yaml, `      - "春川"`) {
+		t.Fatalf("clash yaml should be a complete profile using public port 443: %s", yaml)
 	}
 	if got := buildJSONProxies(c, def, "oc.example.com")["proxies"].([]any)[0].(map[string]any)["port"]; got != 443 {
 		t.Fatalf("json proxy port = %v, want 443", got)

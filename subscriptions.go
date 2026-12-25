@@ -1555,10 +1555,13 @@ func buildAggregateBase64(nodes []proxyNode) string {
 
 func buildAggregateClash(nodes []proxyNode) string {
 	var b strings.Builder
-	b.WriteString("proxies:\n")
+	b.WriteString("mode: rule\nproxies:\n")
+	names := make([]string, 0, len(nodes))
 	for _, pn := range nodes {
 		appendClashProxy(&b, pn.client, pn.inbound, pn.host)
+		names = append(names, effectiveAlias(pn.client))
 	}
+	appendClashProfileTail(&b, names)
 	return b.String()
 }
 

@@ -362,8 +362,12 @@ func TestNodeJoinPollAndAggregateSubscription(t *testing.T) {
 		t.Fatalf("unexpected base64 link: %s", raw)
 	}
 	rec = fetch("?format=clash")
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `name: "os"`) || !strings.Contains(rec.Body.String(), "server: os.example.com") {
-		t.Fatalf("clash output bad: %d %s", rec.Code, rec.Body.String())
+	clashBody := rec.Body.String()
+	if rec.Code != http.StatusOK || !strings.Contains(clashBody, `name: "os"`) || !strings.Contains(clashBody, "server: os.example.com") {
+		t.Fatalf("clash output bad: %d %s", rec.Code, clashBody)
+	}
+	if !strings.Contains(clashBody, "proxy-groups:") || !strings.Contains(clashBody, `      - "os"`) || !strings.Contains(clashBody, "rules:") || !strings.Contains(clashBody, "MATCH,节点选择") {
+		t.Fatalf("clash output missing complete profile structure: %s", clashBody)
 	}
 	rec = fetch("?format=json")
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"server": "os.example.com"`) {

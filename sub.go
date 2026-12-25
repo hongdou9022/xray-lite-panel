@@ -289,11 +289,25 @@ func appendClashProxy(b *strings.Builder, c *Client, def *InboundDef, host strin
 	}
 }
 
-// buildClashYAML renders a Clash Meta (mihomo) compatible proxies document.
+// appendClashProfileTail appends the policy group and rule that make the
+// proxies document a complete Clash/Mihomo profile. FlClash and some Android
+// Clash clients ignore proxies when proxy-groups/rules are absent.
+func appendClashProfileTail(b *strings.Builder, names []string) {
+	b.WriteString("proxy-groups:\n")
+	b.WriteString("  - name: \"节点选择\"\n    type: select\n    proxies:\n")
+	for _, name := range names {
+		fmt.Fprintf(b, "      - %q\n", name)
+	}
+	b.WriteString("rules:\n")
+	b.WriteString("  - MATCH,节点选择\n")
+}
+
+// buildClashYAML renders a complete Clash Meta (mihomo) compatible profile.
 func buildClashYAML(c *Client, def *InboundDef, host string) string {
 	var b strings.Builder
-	b.WriteString("proxies:\n")
+	b.WriteString("mode: rule\nproxies:\n")
 	appendClashProxy(&b, c, def, host)
+	appendClashProfileTail(&b, []string{effectiveAlias(c)})
 	return b.String()
 }
 

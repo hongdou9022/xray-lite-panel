@@ -1005,7 +1005,7 @@
 
       <section class="panel nodes-intro">
         <div class="cfg-desc">
-          订阅名称支持中文。每个客户端最多关联一个订阅，每条线路在一个订阅里最多使用一个客户端。创建订阅时会按订阅名称在每个勾选线路上查找同名且未绑定的客户端，找到就直接绑定，否则自动创建同名客户端；下方「线路统一配置」填写的有效期 / 流量上限 / 重置周期会统一套用到每条线路的客户端（编辑时修改任意一项并保存，也会覆盖该订阅下全部线路客户端）。各线路客户端的分组名统一继承该订阅的分组名；删除订阅或取消勾选线路会一并删除关联客户端（离线线路记为待删除，上线后自动补删）。聚合链接支持 Base64（v2rayN / v2rayNG）、<code>?format=clash</code> 与 <code>?format=json</code>。
+          订阅名称支持中文。每个客户端最多关联一个订阅，每条线路在一个订阅里最多使用一个客户端。创建订阅时会按订阅名称在每个勾选线路上查找同名且未绑定的客户端，找到就直接绑定，否则自动创建同名客户端；下方「线路统一配置」填写的有效期 / 流量上限 / 重置周期会统一套用到每条线路的客户端（编辑时修改任意一项并保存，也会覆盖该订阅下全部线路客户端）。各线路客户端的分组名统一继承该订阅的分组名；删除订阅或取消勾选线路会一并删除关联客户端（离线线路记为待删除，上线后自动补删）。聚合链接支持 Base64（v2rayN / v2rayNG）与 <code>?format=clash</code>（Clash / Mihomo 等）。
         </div>
       </section>
 
@@ -1509,8 +1509,7 @@
     <div class="qr-links">
       <a id="qrLinkBase" target="_blank" rel="noopener">Base64（v2rayN / v2rayNG）</a>
       <a id="qrLinkClash" target="_blank" rel="noopener">Clash YAML</a>
-      <a id="qrLinkJson" target="_blank" rel="noopener">JSON</a>
-    </div>
+          </div>
   </div>
 </div>
 
@@ -3567,13 +3566,11 @@
       '<div class="sub-url-list">' +
         urlRow('Base64', 'base', sub.sub_url) +
         urlRow('Clash', 'clash', sub.sub_url_clash) +
-        urlRow('JSON', 'json', sub.sub_url_json) +
       '</div>' +
       '<div class="sub-links"><span>默认 Base64（v2rayN / v2rayNG），聚合订阅不写统一流量头；各线路客户端流量和到期独立管理，分组名统一继承此订阅分组；订阅链接默认隐藏 token，点击眼睛按钮查看完整链接。</span></div>' +
       '<div class="nc-actions">' +
         '<button type="button" class="btn sm" data-sub-act="sort" data-sub-id="' + esc(sub.id) + '">' + ICON_SORT + '排序</button>' +
         '<button type="button" class="btn sm" data-sub-act="edit" data-sub-id="' + esc(sub.id) + '">编辑订阅</button>' +
-        '<button type="button" class="btn sm" data-sub-act="qr" data-sub-id="' + esc(sub.id) + '">临时二维码</button>' +
         '<button type="button" class="btn sm" data-sub-act="rotate" data-sub-id="' + esc(sub.id) + '">重置订阅与 UUID</button>' +
         '<span class="spacer"></span>' +
         '<button type="button" class="btn sm danger" data-sub-act="delete" data-sub-id="' + esc(sub.id) + '">删除订阅</button>' +
@@ -4244,8 +4241,7 @@
   function setQRLinks(url) {
     const links = [
       ['qrLinkBase', url],
-      ['qrLinkClash', appendUrlQuery(url, 'format=clash')],
-      ['qrLinkJson', appendUrlQuery(url, 'format=json')]
+      ['qrLinkClash', appendUrlQuery(url, 'format=clash')]
     ];
     links.forEach(([id, href]) => {
       const el = $(id);
@@ -4274,12 +4270,11 @@
     setQRLinks(linkBase === undefined ? url : linkBase);
   }
   function qrFormatLabel(fmt) {
-    return fmt === 'clash' ? 'Clash YAML' : (fmt === 'json' ? 'JSON' : 'Base64');
+    return fmt === 'clash' ? 'Clash YAML' : 'Base64';
   }
   function qrFormattedURL(url, fmt) {
     if (!url) return '';
     if (fmt === 'clash') return appendUrlQuery(url, 'format=clash');
-    if (fmt === 'json') return appendUrlQuery(url, 'format=json');
     return url;
   }
   function markQRExpired() {
@@ -4316,7 +4311,7 @@
     const seq = ++qrSeq;
     clearQRTimer();
     qrKind = kind || 'client';
-    qrFormat = qrKind === 'sub' && (format === 'clash' || format === 'json') ? format : 'base';
+    qrFormat = qrKind === 'sub' && format === 'clash' ? 'clash' : 'base';
     qrTargetId = item.id;
     qrDeadlineMs = 0;
     $('qrTitle').textContent = (qrKind === 'sub' ? '订阅聚合二维码 · ' : '订阅二维码 · ') + item.name + (qrKind === 'sub' ? ' · ' + qrFormatLabel(qrFormat) : '');
